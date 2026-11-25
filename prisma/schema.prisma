@@ -358,3 +358,37 @@ model CreditNote {
   @@index([invoiceItemId])
   @@index([date])
 }
+
+// ----------------------------------------------------
+// 10. MOTOR DE SINCRONIZACIÓN DIFERIDA (OUTBOX PATTERN)
+// ----------------------------------------------------
+
+model SyncQueue {
+  id           String    @id @default(uuid())
+  entityType   String    // "Product", "Customer", "Invoice", "StockTransfer", etc.
+  action       String    // "UPSERT" | "DELETE"
+  entityId     String
+  payload      String    // JSON serializado del registro completo
+  originBranch String    @default("MATRIZ") // "MATRIZ", "SUCURSAL-2", etc.
+  status       String    @default("PENDING") // "PENDING", "SYNCED", "FAILED"
+  retryCount   Int       @default(0)
+  errorMessage String?
+  createdAt    DateTime  @default(now())
+  syncedAt     DateTime?
+
+  @@index([status, createdAt])
+  @@index([entityType])
+  @@index([originBranch])
+}
+
+model SyncCheckpoint {
+  id             String    @id // e.g. "MATRIZ", "SUCURSAL-2"
+  branchCode     String    @unique
+  lastSyncAt     DateTime  @default(now())
+  lastReceivedAt DateTime?
+  totalSent      Int       @default(0)
+  totalReceived  Int       @default(0)
+  status         String    @default("IDLE") // "IDLE", "SYNCING", "ERROR"
+  updatedAt      DateTime  @updatedAt
+}
+

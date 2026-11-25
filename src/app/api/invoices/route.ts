@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { enqueueSync } from '@/lib/sync-service';
 
 export async function GET(request: NextRequest) {
   try {
@@ -70,5 +71,77 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     console.error('Error in GET /api/invoices:', error);
     return NextResponse.json({ error: 'Error al consultar facturas' }, { status: 500 });
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const body = await request.json();
+    const id = body.id || `INV-${Date.now()}`;
+    const invoiceNumber = body.invoiceNumber || id;
+    const branchId = body.branchId || 'branch-matriz';
+    const warehouseId = body.warehouseId || 'wh-matriz-1';
+    const total = parseFloat(body.total) || 0;
+    const subtotal = parseFloat(body.subtotal) || total / 1.12;
+    const taxAmount = parseFloat(body.taxAmount) || total - subtotal;
+
+    const invoice = await prisma.invoice.create({
+      data: {
+        id,
+        invoiceNumber,
+        customerId: body.customerId || 'CF',
+        branchId,
+        total,
+        balance: body.isCredit ? total : 0,
+        isCredit: Boolean(body.isCredit),
+        isCancelled: false,
+        cashierName: body.cashierName || 'Cajero Mostrador',
+        date: body.date ? new Date(body.date) : new Date(),
+        items: {
+          create: (body.items || []).map((it: any, idx: number) => ({
+            id: it.id || `${id}-ITEM-${idx + 1}`,
+            productId: it.productId || it.sku,
+            quantity: Number(it.qty || it.quantity || 1),
+            price: Number(it.price || it.unitPrice || 0),
+            total: (Number(it.qty || it.quantity || 1)) * (Number(it.price || it.unitPrice || 0)),
+          })),
+        },
+      },
+    });
+
+    // Descontar inventario localmente por cada artículo
+    for (const it of body.items || []) {
+      const prodId = it.productId || it.sku;
+      const qtySold = it.qty || it.quantity || 1;
+
+      try {
+        await prisma.productStock.upsert({
+          where: {
+            productId_warehouseId: {
+              productId: prodId,
+              warehouseId,
+            },
+          },
+          update: {
+            quantity: { decrement: qtySold },
+          },
+          create: {
+            productId: prodId,
+            warehouseId,
+            quantity: -qtySold,
+          },
+        });
+      } catch (err) {
+        console.warn(`[Invoices] Stock update failed for product ${prodId}:`, err);
+      }
+    }
+
+    // Encolar evento en la cola de sincronización diferida
+    await enqueueSync('Invoice', 'UPSERT', id, { ...body, id, invoiceNumber });
+
+    return NextResponse.json({ success: true, invoice });
+  } catch (error: any) {
+    console.error('Error in POST /api/invoices:', error);
+    return NextResponse.json({ error: 'Error al registrar venta', message: error.message }, { status: 500 });
   }
 }

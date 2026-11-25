@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import type { Customer } from '@/lib/data';
+import { enqueueSync } from '@/lib/sync-service';
 
 export async function GET(request: NextRequest) {
   try {
@@ -60,5 +61,47 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     console.error('Error in GET /api/customers:', error);
     return NextResponse.json({ error: 'Error al consultar clientes' }, { status: 500 });
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const body: Customer = await request.json();
+    const id = body.id || `CUST-${Date.now()}`;
+    const phone = body.phones?.[0]?.number || '';
+    const address = body.addresses?.[0]?.street || '';
+
+    const saved = await prisma.customer.upsert({
+      where: { id },
+      create: {
+        id,
+        name: body.name,
+        nit: body.nit || 'CF',
+        fiscalName: body.fiscalName || body.name,
+        email: body.email || null,
+        phone: phone || null,
+        address: address || null,
+        priceTier: body.priceTier || 'Normal',
+        hasCredit: body.type === 'Mayorista',
+      },
+      update: {
+        name: body.name,
+        nit: body.nit || 'CF',
+        fiscalName: body.fiscalName || body.name,
+        email: body.email || null,
+        phone: phone || null,
+        address: address || null,
+        priceTier: body.priceTier || 'Normal',
+        hasCredit: body.type === 'Mayorista',
+      },
+    });
+
+    // Registrar en cola de sincronización diferida
+    await enqueueSync('Customer', 'UPSERT', id, body);
+
+    return NextResponse.json({ success: true, customer: saved });
+  } catch (error: any) {
+    console.error('Error in POST /api/customers:', error);
+    return NextResponse.json({ error: 'Error al guardar cliente', message: error.message }, { status: 500 });
   }
 }

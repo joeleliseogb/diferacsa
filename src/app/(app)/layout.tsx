@@ -34,6 +34,7 @@ import {
 import { AdvancedCalculator } from '@/components/advanced-calculator';
 import { NotificationsPanel } from '@/components/notifications-panel';
 import { GlobalSearch } from '@/components/global-search';
+import { SyncStatusIndicator } from '@/components/sync-status-indicator';
 import { useAuth } from '@/context/auth-context';
 
 /**
@@ -189,10 +190,13 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                   </div>
                 </div>
 
-                {/* Lado Derecho: Acciones TPV, Toggle modo oscuro, Notificaciones, Calculadora y Chip de Usuario */}
+                {/* Lado Derecho: Acciones TPV, Sincronización Diferida, Toggle modo oscuro, Notificaciones, Calculadora y Chip de Usuario */}
                 <div className="flex items-center gap-1.5 sm:gap-2.5">
                   {/* Slot dinámico para las acciones colapsadas del TPV (Sucursal, Bodega, Aparcadas, Terminal) */}
                   <div id="tpv-top-actions" className="flex items-center gap-1 sm:gap-1.5" />
+
+                  {/* Indicador de Sincronización Diferida Multisede */}
+                  <SyncStatusIndicator />
 
                   <ThemeToggle />
 

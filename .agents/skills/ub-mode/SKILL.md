@@ -54,6 +54,14 @@ Todo cambio en el sistema debe seguir estrictamente este ciclo:
   2. 2º Productos disponibles en otras sucursales/bodegas (transferibles).
   3. 3º Productos agotados con alta rotación histórica (con opciones de reserva o sustitutos).
 
+## Sincronización Diferida Multisede (Extensibilidad Obligatoria)
+* **Todo módulo nuevo debe replicarse:** Toda nueva entidad, mutación o módulo (ej. `Delivery`, `RepairOrder`, `Invoice`, etc.) debe registrar automáticamente su evento en la cola diferida mediante:
+  ```ts
+  import { enqueueSync } from '@/lib/sync-service';
+  await enqueueSync(entityType, action, entityId, payload);
+  ```
+* **Arquitectura Agnóstica:** El motor de sincronización (`sync-service.ts`) opera sobre eventos y JSON genéricos, garantizando que el sistema replique sucursales de forma asíncrona sin rehacer la sincronización cada vez que se añadan funciones.
+
 ---
 
 # 3. Rendimiento y Arquitectura Frontend (React / Next.js)

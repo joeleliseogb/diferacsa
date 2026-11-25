@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import type { Product } from '@/lib/product-data';
+import { enqueueSync } from '@/lib/sync-service';
 
 export async function GET(
   request: NextRequest,
@@ -204,6 +205,9 @@ export async function PUT(
         });
       }
     }
+
+    // Registrar en cola de sincronización diferida
+    await enqueueSync('Product', 'UPSERT', id, body);
 
     return NextResponse.json({ success: true });
   } catch (error) {
