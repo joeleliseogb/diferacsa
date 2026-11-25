@@ -66,6 +66,7 @@ export default function DeliveriesPage() {
                         <TableHeader>
                             <TableRow>
                             <TableHead>Ruta</TableHead>
+                            <TableHead>Origen Despacho</TableHead>
                             <TableHead>Conductor</TableHead>
                             <TableHead>Fecha</TableHead>
                             <TableHead>Estado</TableHead>
@@ -89,6 +90,11 @@ export default function DeliveriesPage() {
                                 deliveries.map((delivery) => (
                                     <TableRow key={delivery.id}>
                                     <TableCell className="font-medium">{delivery.id}</TableCell>
+                                    <TableCell>
+                                        <Badge variant="outline" className={`text-xs ${delivery.dispatchBranchId === 'branch-sucursal-2' ? 'border-amber-500 text-amber-700 bg-amber-50 dark:bg-amber-950/30 dark:text-amber-300' : 'border-blue-500 text-blue-700 bg-blue-50 dark:bg-blue-950/30 dark:text-blue-300'}`}>
+                                            {delivery.dispatchBranchId === 'branch-sucursal-2' ? 'Sujchay' : 'Casa Matriz'}
+                                        </Badge>
+                                    </TableCell>
                                     <TableCell>{delivery.driver}</TableCell>
                                     <TableCell>{delivery.date}</TableCell>
                                     <TableCell>

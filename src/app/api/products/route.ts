@@ -238,14 +238,44 @@ export async function GET(request: NextRequest) {
   }
 }
 
+const standardWarehouses = [
+  {
+    warehouseId: 1,
+    dbIds: ['wh-matriz-1', '1'],
+    warehouseName: 'Bodega Principal / Sala de Ventas',
+    branchName: 'Casa Matriz (Tacaná)',
+    branchCode: 'MATRIZ',
+  },
+  {
+    warehouseId: 2,
+    dbIds: ['wh-matriz-2', '2'],
+    warehouseName: 'Bodega Secundaria / Material Pesado',
+    branchName: 'Casa Matriz (Tacaná)',
+    branchCode: 'MATRIZ',
+  },
+  {
+    warehouseId: 3,
+    dbIds: ['wh-sucursal-2', '3', 'wh-sujchay'],
+    warehouseName: 'Bodega Sujchay',
+    branchName: 'Sucursal 2 (Sujchay)',
+    branchCode: 'SUJCHAY',
+  },
+];
+
 function formatProducts(dbProducts: any[]): Product[] {
   return dbProducts.map((p) => {
-    const stockList = p.stocks.map((s: any) => {
-      const isWh2 = s.warehouseId === 'wh-matriz-2' || s.warehouseId === '2';
+    const stockList = standardWarehouses.map((sw) => {
+      const match = (p.stocks || []).find((s: any) =>
+        sw.dbIds.includes(s.warehouseId) ||
+        (sw.warehouseId === 2 && String(s.warehouseId).includes('mat2')) ||
+        (sw.warehouseId === 3 && String(s.warehouseId).toLowerCase().includes('suj'))
+      );
       return {
-        warehouseId: isWh2 ? 2 : 1,
-        warehouseName: isWh2 ? 'Bodega Secundaria / Material Pesado' : 'Bodega Principal / Sala de Ventas',
-        quantity: s.quantity,
+        warehouseId: sw.warehouseId,
+        warehouseName: sw.warehouseName,
+        branchName: sw.branchName,
+        branchCode: sw.branchCode,
+        quantity: match ? match.quantity : 0,
       };
     });
 
@@ -273,7 +303,15 @@ function formatProducts(dbProducts: any[]): Product[] {
         { id: 2, type: 'EAN', value: p.barcode || p.sku },
       ],
       attributes: { size: 'Estándar', color: 'N/A' },
-      images: [{ id: 1, url: '/placeholder.svg', isPrimary: true }],
+      images: (() => {
+        if (p.images) {
+          try {
+            const parsed = JSON.parse(p.images);
+            if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+          } catch {}
+        }
+        return [{ id: 1, url: '/placeholder.svg', isPrimary: true }];
+      })(),
       stock: stockList.length > 0 ? stockList : [{ warehouseId: 1, warehouseName: 'Bodega Principal', quantity: 0 }],
       reservedStock: 0,
       prices: priceList,

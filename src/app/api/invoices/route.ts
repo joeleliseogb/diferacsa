@@ -56,6 +56,8 @@ export async function GET(request: NextRequest) {
       remaining: inv.balance,
       status: inv.isCancelled ? 'Anulado' : inv.balance > 0 ? 'Pendiente' : 'Pagado',
       paymentMethod: inv.isCredit ? 'Crédito' : 'Efectivo',
+      branchId: inv.branchId,
+      cashierName: inv.cashierName || 'Cajero',
       itemsCount: inv.items.length,
     }));
 

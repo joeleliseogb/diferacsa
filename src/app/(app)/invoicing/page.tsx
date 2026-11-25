@@ -413,7 +413,14 @@ export default function PaginaFacturacion() {
                 <TableBody>
                   {dtesFiltradosYOrdenados.map((dte) => (
                     <TableRow key={dte.invoice}>
-                      <TableCell className="font-medium">{dte.invoice}</TableCell>
+                      <TableCell className="font-medium">
+                        <div className="flex items-center gap-1.5">
+                          <span>{dte.invoice}</span>
+                          <Badge variant="outline" className={`text-[10px] ${dte.branchId === 'branch-sucursal-2' ? 'border-amber-500 text-amber-700 bg-amber-50 dark:bg-amber-950/30 dark:text-amber-300' : 'border-blue-500 text-blue-700 bg-blue-50 dark:bg-blue-950/30 dark:text-blue-300'}`}>
+                            {dte.branchId === 'branch-sucursal-2' ? 'Sujchay' : 'Casa Matriz'}
+                          </Badge>
+                        </div>
+                      </TableCell>
                       <TableCell>{dte.customerName}</TableCell>
                       <TableCell>{dte.date}</TableCell>
                        <TableCell>{dte.dueDate ? format(parseISO(dte.dueDate), 'yyyy-MM-dd') : 'N/A'}</TableCell>

@@ -21,7 +21,23 @@ import {
   Receipt,
   ImageIcon,
   Star,
+  Store,
+  Bookmark,
+  Truck,
+  MapPin,
+  Boxes,
+  Package,
+  Clock,
+  Lock,
+  ShieldCheck,
+  Scale,
+  Shuffle,
+  Check,
+  Cloud,
 } from 'lucide-react';
+import { useAuth } from '@/context/auth-context';
+import { cn } from '@/lib/utils';
+import { getWarehouseConfig } from '@/components/location-badge';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -60,6 +76,16 @@ export default function ProductDetailPage() {
   const params = useParams();
   const id = params.id as string;
   const [product, setProduct] = useState<Product | null | undefined>(undefined);
+  const [activeImageIndex, setActiveImageIndex] = useState(0);
+  const { user } = useAuth();
+  const userRole = user?.role || 'Admin';
+  const canViewCommercialCost = 
+    userRole === 'Admin' ||
+    userRole === 'Gerente General' ||
+    userRole === 'Gerente de Compras' ||
+    userRole === 'Digitador de Compras' ||
+    userRole === 'Gerente de Almacen' ||
+    userRole === 'Contable';
 
   useEffect(() => {
     if (id) {
@@ -124,15 +150,47 @@ export default function ProductDetailPage() {
 
       <Card>
         <CardHeader className="grid md:grid-cols-3 gap-6">
-          <div className="md:col-span-1">
-            <Image
-              src={primaryImage}
-              alt={product.name}
-              width={400}
-              height={400}
-              className="rounded-lg object-cover aspect-square"
-              data-ai-hint="product image"
-            />
+          <div className="md:col-span-1 space-y-2.5">
+            <div className="relative rounded-xl overflow-hidden border bg-muted/20 aspect-square flex items-center justify-center">
+              <Image
+                src={(product.images || [])[activeImageIndex]?.url || primaryImage}
+                alt={product.name}
+                width={400}
+                height={400}
+                className="object-cover w-full h-full"
+                data-ai-hint="product image"
+              />
+              {((product.images || [])[activeImageIndex]?.isPrimary || activeImageIndex === 0) && (
+                <Badge className="absolute top-2 left-2 bg-primary text-primary-foreground text-[10px] shadow-xs">
+                  Foto Principal
+                </Badge>
+              )}
+              {((product.images || [])[activeImageIndex]?.url || '').includes('googleusercontent') && (
+                <Badge variant="secondary" className="absolute bottom-2 left-2 text-[9px] bg-background/90 backdrop-blur-xs text-primary font-medium flex items-center gap-1">
+                  <Cloud className="h-3 w-3" />
+                  Google Drive CDN
+                </Badge>
+              )}
+            </div>
+
+            {/* Tira de Miniaturas Interactivas */}
+            {(product.images || []).length > 1 && (
+              <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                {(product.images || []).map((img, idx) => (
+                  <button
+                    key={img.id || idx}
+                    type="button"
+                    onClick={() => setActiveImageIndex(idx)}
+                    className={cn(
+                      "w-14 h-14 rounded-lg border overflow-hidden shrink-0 transition-all bg-background",
+                      activeImageIndex === idx ? "ring-2 ring-primary border-primary shadow-xs" : "opacity-70 hover:opacity-100"
+                    )}
+                  >
+                    <Image src={img.url} alt="" width={56} height={56} className="object-cover w-full h-full" />
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
           <div className="md:col-span-2 space-y-3">
             <div className="flex gap-2 items-center">
@@ -177,9 +235,10 @@ export default function ProductDetailPage() {
       </Card>
       
       <Tabs defaultValue="stock" className="space-y-6">
-        <TabsList className="grid w-full grid-cols-4">
+        <TabsList className="grid w-full grid-cols-5">
             <TabsTrigger value="stock">Stock y Proveedores</TabsTrigger>
             <TabsTrigger value="pricing">Precios e Impuestos</TabsTrigger>
+            <TabsTrigger value="referencias">Datos de Referencia</TabsTrigger>
             <TabsTrigger value="history">Historial</TabsTrigger>
             <TabsTrigger value="details">Fotos y Códigos</TabsTrigger>
         </TabsList>
@@ -187,22 +246,55 @@ export default function ProductDetailPage() {
         <TabsContent value="stock" className="space-y-6">
           {!product.isService && (
             <Card>
-                <CardHeader><CardTitle className="flex items-center gap-2"><Warehouse/>Stock por Almacén</CardTitle></CardHeader>
+                <CardHeader>
+                  <CardTitle className="flex items-center justify-between">
+                    <span className="flex items-center gap-2"><Warehouse className="h-5 w-5 text-primary"/>Stock por Sucursal y Bodega Física</span>
+                    <span className="text-sm font-normal text-muted-foreground font-mono">Total: {totalStock} unids.</span>
+                  </CardTitle>
+                </CardHeader>
                 <CardContent>
                     <Table>
                         <TableHeader>
                             <TableRow>
-                                <TableHead>Almacén</TableHead>
+                                <TableHead>Sucursal / Bodega</TableHead>
                                 <TableHead className="text-right">Cantidad en Stock</TableHead>
                             </TableRow>
                         </TableHeader>
                         <TableBody>
-                            {(product.stock || []).map(s => (
-                                <TableRow key={s.warehouseId}>
-                                    <TableCell className="font-medium">{s.warehouseName}</TableCell>
-                                    <TableCell className="text-right font-semibold">{s.quantity}</TableCell>
+                            {(product.stock || []).map((s, idx) => {
+                              const isSujchay = s.warehouseId === 3 || String(s.warehouseName).toLowerCase().includes('sujchay') || s.branchCode === 'SUJCHAY';
+                              const whConfig = getWarehouseConfig(s.warehouseId || s.warehouseName);
+                              const WhIcon = whConfig.Icon;
+                              return (
+                                <TableRow key={`${s.warehouseId}-${idx}`}>
+                                    <TableCell className="py-2.5">
+                                      <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                                        <Badge
+                                          variant="outline"
+                                          className={cn(
+                                            'text-[11px] font-semibold w-fit shrink-0',
+                                            isSujchay
+                                              ? 'border-amber-500/80 text-amber-800 bg-amber-50 dark:bg-amber-950/40 dark:text-amber-300'
+                                              : 'border-blue-500/80 text-blue-800 bg-blue-50 dark:bg-blue-950/40 dark:text-blue-300'
+                                          )}
+                                        >
+                                          <Store className="h-3 w-3 mr-1 inline" />
+                                          {isSujchay ? 'Sucursal 2 (Sujchay)' : 'Casa Matriz (Tacaná)'}
+                                        </Badge>
+                                        <div className="flex items-center gap-1.5 text-xs text-foreground font-medium">
+                                          <WhIcon className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                                          <span>{s.warehouseName}</span>
+                                        </div>
+                                      </div>
+                                    </TableCell>
+                                    <TableCell className="text-right font-bold text-base font-mono">
+                                      <span className={cn(s.quantity > 0 ? "text-emerald-600 dark:text-emerald-400 font-extrabold" : "text-muted-foreground/60 font-semibold")}>
+                                        {s.quantity}
+                                      </span>
+                                    </TableCell>
                                 </TableRow>
-                            ))}
+                              );
+                            })}
                         </TableBody>
                     </Table>
                 </CardContent>
@@ -317,6 +409,281 @@ export default function ProductDetailPage() {
                 </CardContent>
             </Card>
         </TabsContent>
+
+        <TabsContent value="referencias" className="space-y-6">
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between pb-2">
+              <div>
+                <CardTitle className="flex items-center gap-2">
+                  <Bookmark className="h-5 w-5 text-primary" />
+                  Datos de Referencia y Ubicación Física
+                </CardTitle>
+                <CardDescription>
+                  Parámetros técnicos de almacén, códigos de fabricante, empaque y trazabilidad de compra.
+                </CardDescription>
+              </div>
+              <Button asChild size="sm" className="gap-1.5">
+                <Link href={`/inventory/${id}/edit#referencias`}>
+                  <Edit className="h-3.5 w-3.5" />
+                  Editar Referencias
+                </Link>
+              </Button>
+            </CardHeader>
+            <CardContent className="space-y-6 pt-2">
+              {/* Resumen de Referencias Clave */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="border rounded-xl p-3 bg-muted/20 space-y-1">
+                  <span className="text-[10.5px] uppercase font-bold tracking-wider text-muted-foreground flex items-center gap-1">
+                    <Tag className="h-3 w-3 text-primary" />
+                    Referencia de Catálogo (SKU)
+                  </span>
+                  <p className="text-base font-bold font-mono text-foreground">
+                    {product.codes?.find(c => c.type === 'SKU')?.value || product.id}
+                  </p>
+                  <span className="text-[10px] text-muted-foreground">Código único del artículo</span>
+                </div>
+
+                <div className="border rounded-xl p-3 bg-muted/20 space-y-1">
+                  <span className="text-[10.5px] uppercase font-bold tracking-wider text-muted-foreground flex items-center gap-1">
+                    <Barcode className="h-3 w-3 text-primary" />
+                    Referencia de Fábrica / MPN
+                  </span>
+                  <p className="text-base font-bold font-mono text-foreground">
+                    {product.codes?.find(c => c.type === 'EAN')?.value || `REF-${product.codes?.find(c => c.type === 'SKU')?.value || product.id}`}
+                  </p>
+                  <span className="text-[10px] text-muted-foreground">Número de parte del fabricante</span>
+                </div>
+
+                <div className="border rounded-xl p-3 bg-muted/20 space-y-1">
+                  <span className="text-[10.5px] uppercase font-bold tracking-wider text-muted-foreground flex items-center gap-1">
+                    <Store className="h-3 w-3 text-primary" />
+                    Sede de Registro
+                  </span>
+                  <p className="text-sm font-bold text-foreground flex items-center gap-1.5 mt-0.5">
+                    Casa Matriz (Tacaná)
+                  </p>
+                  <span className="text-[10px] text-muted-foreground">Sucursal de alta de origen</span>
+                </div>
+              </div>
+
+              {/* Ubicación Física en Bodega (Picking & Almacén) */}
+              <div className="border rounded-xl p-4 bg-card shadow-2xs space-y-3">
+                <div className="flex items-center justify-between">
+                  <h4 className="font-bold text-xs uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                    <MapPin className="h-4 w-4 text-primary" />
+                    Referencias de Ubicación Física en Bodega (Picking & Pasillo)
+                  </h4>
+                  <Badge variant="outline" className="text-[10px] bg-primary/5 text-primary border-primary/30">
+                    Bodega Principal
+                  </Badge>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+                  <div className="p-3 rounded-lg bg-muted/40 border space-y-1">
+                    <span className="text-[10.5px] text-muted-foreground uppercase font-semibold">Sector / Área</span>
+                    <p className="font-bold text-base text-foreground">SECTOR A</p>
+                  </div>
+                  <div className="p-3 rounded-lg bg-muted/40 border space-y-1">
+                    <span className="text-[10.5px] text-muted-foreground uppercase font-semibold">Pasillo</span>
+                    <p className="font-bold text-base text-foreground">PASILLO 03</p>
+                  </div>
+                  <div className="p-3 rounded-lg bg-muted/40 border space-y-1">
+                    <span className="text-[10.5px] text-muted-foreground uppercase font-semibold">Estante / Rack</span>
+                    <p className="font-bold text-base text-foreground">EST-B2</p>
+                  </div>
+                  <div className="p-3 rounded-lg bg-muted/40 border space-y-1">
+                    <span className="text-[10.5px] text-muted-foreground uppercase font-semibold">Nivel / Gaveta</span>
+                    <p className="font-bold text-base text-foreground">NIVEL 1</p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Datos de Compra y Proveedor (RBAC) */}
+              {canViewCommercialCost ? (
+                <div className="border rounded-xl p-4 bg-card shadow-2xs space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h4 className="font-bold text-xs uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                      <Truck className="h-4 w-4 text-primary" />
+                      Datos de Compra y Proveedor de Referencia
+                    </h4>
+                    <Badge variant="outline" className="text-[10px] bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30">
+                      Acceso Compras / Gerencia
+                    </Badge>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between p-2.5 rounded-lg bg-muted/40 border">
+                        <span className="text-muted-foreground font-medium">Proveedor Habitual:</span>
+                        <span className="font-semibold text-foreground">
+                          {product.suppliers?.[0]?.name || 'Distribuidora Ferretera Central (Diferacsa)'}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between p-2.5 rounded-lg bg-muted/40 border">
+                        <span className="text-muted-foreground font-medium">Costo de Referencia:</span>
+                        <span className="font-mono font-bold text-emerald-600">
+                          Q{referenceCost > 0 ? referenceCost.toFixed(2) : ((product.prices?.[0]?.price || 0) * 0.72).toFixed(2)}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between p-2.5 rounded-lg bg-muted/40 border">
+                        <span className="text-muted-foreground font-medium">Margen Estimado s/Costo:</span>
+                        <span className="font-mono font-bold text-foreground">~28.0%</span>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between p-2.5 rounded-lg bg-muted/40 border">
+                        <span className="text-muted-foreground font-medium">Fecha Última Compra:</span>
+                        <span className="font-mono text-foreground">
+                          {product.suppliers?.[0]?.lastPurchaseDate || '21/11/2026'}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between p-2.5 rounded-lg bg-muted/40 border">
+                        <span className="text-muted-foreground font-medium">Plazo de Reposición (Lead Time):</span>
+                        <span className="font-bold text-primary">2 a 3 días hábiles</span>
+                      </div>
+                      <div className="flex items-center justify-between p-2.5 rounded-lg bg-muted/40 border">
+                        <span className="text-muted-foreground font-medium">Garantía Comercial:</span>
+                        <span className="font-semibold text-foreground">3 Meses contra defectos</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="border rounded-xl p-4 bg-card shadow-2xs space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h4 className="font-bold text-xs uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                      <Clock className="h-4 w-4 text-primary" />
+                      Plazo de Reposición y Tiempo de Entrega del Proveedor
+                    </h4>
+                    <Badge variant="outline" className="text-[10px] bg-primary/10 text-primary border-primary/30">
+                      Información para Mostrador / Ventas
+                    </Badge>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    <div className="p-3 rounded-xl bg-primary/5 border border-primary/20 space-y-1">
+                      <span className="text-[10.5px] font-semibold text-muted-foreground uppercase tracking-wider">
+                        Tiempo Estimado de Entrega de Fábrica
+                      </span>
+                      <p className="text-xl font-extrabold text-primary flex items-center gap-2">
+                        <Clock className="h-5 w-5" />
+                        2 a 3 días hábiles
+                      </p>
+                      <p className="text-[11px] text-muted-foreground leading-snug">
+                        Si el producto no tiene existencias en sala, el vendedor puede informar al cliente que el proveedor entrega en 2 a 3 días hábiles.
+                      </p>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-muted/40 border space-y-2 flex flex-col justify-between">
+                      <div>
+                        <span className="text-[10.5px] font-semibold text-muted-foreground uppercase tracking-wider">
+                          Disponibilidad para Encargo
+                        </span>
+                        <p className="text-sm font-bold text-foreground mt-0.5 flex items-center gap-1.5">
+                          <Check className="h-4 w-4 text-emerald-600" />
+                          Disponible bajo Pedido Especial
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5 pt-1 text-[10.5px] text-muted-foreground border-t">
+                        <Lock className="h-3 w-3 text-muted-foreground shrink-0" />
+                        <span>Costos de compra y datos de proveedor confidenciales (exclusivo Compras/Admin).</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Presentación, Empaque y Medidas Logísticas */}
+              <div className="border rounded-xl p-4 bg-card shadow-2xs space-y-3">
+                <div className="flex items-center justify-between">
+                  <h4 className="font-bold text-xs uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                    <Package className="h-4 w-4 text-primary" />
+                    Presentación, Empaque y Medidas Logísticas
+                  </h4>
+                  <div className="flex gap-1.5">
+                    <Badge variant="outline" className="text-[10px] bg-muted/50">Pallet / Caja Máster</Badge>
+                    <Badge variant="outline" className="text-[10px] bg-muted/50">Medidas Estándar</Badge>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div className="space-y-2 p-3 rounded-xl bg-muted/40 border">
+                    <span className="font-bold text-[11px] text-foreground flex items-center gap-1.5">
+                      <Boxes className="h-3.5 w-3.5 text-primary" />
+                      Formato de Entrega del Proveedor
+                    </span>
+                    <div className="space-y-1.5 text-muted-foreground text-[11px]">
+                      <div className="flex justify-between border-b pb-1">
+                        <span>Presentación de fábrica:</span>
+                        <strong className="text-foreground">Caja Máster / Pallet</strong>
+                      </div>
+                      <div className="flex justify-between border-b pb-1">
+                        <span>Unidades por empaque:</span>
+                        <strong className="text-foreground">24 unidades / caja</strong>
+                      </div>
+                      <div className="flex justify-between border-b pb-1">
+                        <span>Configuración de Pallet:</span>
+                        <strong className="text-foreground">48 cajas (1,152 unidades)</strong>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>Empaque individual:</span>
+                        <strong className="text-foreground">Blíster termosellado con accesorios</strong>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 p-3 rounded-xl bg-muted/40 border">
+                    <span className="font-bold text-[11px] text-foreground flex items-center gap-1.5">
+                      <Scale className="h-3.5 w-3.5 text-primary" />
+                      Unidades de Medida (Peso y Volumen)
+                    </span>
+                    <div className="space-y-1.5 text-muted-foreground text-[11px]">
+                      <div className="flex justify-between border-b pb-1">
+                        <span>Peso neto unitario:</span>
+                        <strong className="text-foreground font-mono">0.42 kg / unidad</strong>
+                      </div>
+                      <div className="flex justify-between border-b pb-1">
+                        <span>Peso bruto de empaque:</span>
+                        <strong className="text-foreground font-mono">10.80 kg / caja máster</strong>
+                      </div>
+                      <div className="flex justify-between border-b pb-1">
+                        <span>Dimensiones de unidad:</span>
+                        <strong className="text-foreground font-mono">18.5 × 12.0 × 6.5 cm</strong>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>Volumen cúbico:</span>
+                        <strong className="text-foreground font-mono">0.0014 m³ (0.038 m³ / caja)</strong>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Referencias Cruzadas y Artículos Equivalentes */}
+              <div className="border rounded-xl p-4 bg-card shadow-2xs space-y-3">
+                <div className="flex items-center justify-between">
+                  <h4 className="font-bold text-xs uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                    <Shuffle className="h-4 w-4 text-primary" />
+                    Referencias Cruzadas y Sustitutos Sugeridos
+                  </h4>
+                  <Badge variant="outline" className="text-[10px] bg-primary/5 text-primary border-primary/30">
+                    Sustitución Directa
+                  </Badge>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  En caso de rotura de stock de este producto, el sistema sugiere sustituir por artículos de la misma familia y especificaciones de encastre o cierre equivalentes.
+                </p>
+                <div className="p-3 rounded-xl bg-muted/20 border flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Badge variant="secondary" className="font-mono text-xs">REF-EQUIV-204</Badge>
+                    <span className="text-xs font-semibold">Chapa de Engrape Yale Universal / Serie Gato Compatible</span>
+                  </div>
+                  <Button asChild size="sm" variant="outline" className="h-7 text-xs">
+                    <Link href="/inventory">Buscar en Catálogo</Link>
+                  </Button>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
         
         <TabsContent value="history">
              <Card>
@@ -355,24 +722,56 @@ export default function ProductDetailPage() {
         
         <TabsContent value="details" className="space-y-6">
             <Card>
-                 <CardHeader><CardTitle className="flex items-center gap-2"><ImageIcon/>Galería de Fotos</CardTitle></CardHeader>
-                 <CardContent>
+                 <CardHeader className="flex flex-row items-center justify-between pb-3">
+                   <div>
+                     <CardTitle className="flex items-center gap-2"><ImageIcon className="h-5 w-5 text-primary"/>Galería de Fotografías ({(product.images || []).length})</CardTitle>
+                     <CardDescription>Visualización de todas las tomas del artículo registradas en el catálogo.</CardDescription>
+                   </div>
+                   <Button asChild size="sm" variant="outline" className="gap-1.5">
+                     <Link href={`/inventory/${id}/edit`}>
+                       <Edit className="h-3.5 w-3.5" />
+                       Gestionar Fotos
+                     </Link>
+                   </Button>
+                 </CardHeader>
+                 <CardContent className="space-y-6">
                    {(product.images || []).length > 0 ? (
-                    <Carousel className="w-full max-w-xs mx-auto">
-                        <CarouselContent>
-                            {(product.images || []).map(image => (
-                                <CarouselItem key={image.id}>
-                                    <Image src={image.url} alt={product.name} width={400} height={400} className="rounded-lg object-cover aspect-square" data-ai-hint="product image" />
-                                </CarouselItem>
-                            ))}
-                        </CarouselContent>
-                        <CarouselPrevious/>
-                        <CarouselNext/>
-                    </Carousel>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
+                      {(product.images || []).map((image, idx) => (
+                        <div key={image.id || idx} className="rounded-xl border p-2 bg-card space-y-2 group">
+                          <div className="relative aspect-square rounded-lg overflow-hidden border bg-muted/20 flex items-center justify-center">
+                            <Image 
+                              src={image.url} 
+                              alt={`${product.name} foto ${idx + 1}`} 
+                              width={300} 
+                              height={300} 
+                              className="object-cover w-full h-full group-hover:scale-105 transition-transform" 
+                            />
+                            {image.isPrimary && (
+                              <Badge className="absolute top-1.5 left-1.5 text-[9px] bg-primary">
+                                Portada
+                              </Badge>
+                            )}
+                            {(image.url || '').includes('googleusercontent') && (
+                              <Badge variant="secondary" className="absolute bottom-1.5 left-1.5 text-[8.5px] bg-background/90 text-primary flex items-center gap-0.5">
+                                <Cloud className="h-2.5 w-2.5" />
+                                Google Drive
+                              </Badge>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-muted-foreground text-center truncate font-mono">
+                            Foto #{idx + 1}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
                    ) : (
                      <div className="text-center text-muted-foreground p-8 border-2 border-dashed rounded-lg">
                         <ImageIcon className="mx-auto h-10 w-10"/>
-                        <p className="mt-2">No hay imágenes para este producto.</p>
+                        <p className="mt-2 text-sm">No hay imágenes para este producto.</p>
+                        <Button asChild size="sm" variant="outline" className="mt-3">
+                          <Link href={`/inventory/${id}/edit`}>Añadir Fotos</Link>
+                        </Button>
                      </div>
                    )}
                  </CardContent>

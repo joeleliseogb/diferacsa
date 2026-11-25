@@ -86,8 +86,29 @@ export function getWarehouseConfig(idOrName?: string | number): WarehouseBadgeCo
     };
   }
 
+  // Bodega Sujchay / Sucursal 2 (Ámbar / Naranja dorado - Sucursal 2)
+  if (
+    str.includes('wh-sucursal-2') ||
+    str.includes('sujchay') ||
+    str.includes('bod-suj') ||
+    str === '3'
+  ) {
+    return {
+      code: 'SUJCHAY',
+      shortName: 'Bodega Sujchay',
+      fullName: 'Sucursal 2 (Sujchay) - Bodega Sujchay',
+      Icon: Store,
+      bg: 'bg-amber-50 dark:bg-amber-950/40',
+      text: 'text-amber-800 dark:text-amber-300',
+      border: 'border-amber-200/90 dark:border-amber-800/60',
+      badgeClass:
+        'bg-amber-50/90 text-amber-800 border-amber-200/80 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800',
+      dot: 'bg-amber-500',
+    };
+  }
+
   // Bodega 3 / Auxiliar (Púrpura / Violeta)
-  if (str.includes('bod-3') || str === '3' || str.includes('auxiliar')) {
+  if (str.includes('bod-3') || str.includes('auxiliar')) {
     return {
       code: 'BOD-3',
       shortName: 'Bodega Auxiliar',
@@ -145,6 +166,28 @@ export function getBranchConfig(idOrName?: string | number): BranchBadgeConfig {
       badgeClass:
         'bg-indigo-50/90 text-indigo-800 border-indigo-200/80 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800',
       dot: 'bg-indigo-500',
+    };
+  }
+
+  // Sucursal 2 (Sujchay) (Ámbar / Naranja dorado)
+  if (
+    str.includes('sujchay') ||
+    str.includes('sucursal 2') ||
+    str.includes('branch-sucursal-2') ||
+    str === '2' ||
+    str === 'wh-sucursal-2'
+  ) {
+    return {
+      code: 'SUJCHAY',
+      shortName: 'Sucursal 2 (Sujchay)',
+      fullName: 'Sucursal 2 - Ferretería González (Sujchay)',
+      Icon: Store,
+      bg: 'bg-amber-50 dark:bg-amber-950/40',
+      text: 'text-amber-800 dark:text-amber-300',
+      border: 'border-amber-200/90 dark:border-amber-800/60',
+      badgeClass:
+        'bg-amber-50/90 text-amber-800 border-amber-200/80 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800',
+      dot: 'bg-amber-500',
     };
   }
 

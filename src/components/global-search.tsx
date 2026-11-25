@@ -23,6 +23,9 @@ import {
   ArrowRight,
   Loader2,
   LayoutGrid,
+  ShoppingCart,
+  Zap,
+  Sparkles,
 } from 'lucide-react';
 
 import {

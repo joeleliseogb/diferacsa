@@ -26,6 +26,7 @@ export interface Payment {
   amount: number;
   method: string;
   documentNumber?: string;
+  branchId?: string;
 }
 
 export interface Purchase {
@@ -155,6 +156,7 @@ export interface CreditMovement {
   balance: number;
   invoiceId?: string | null;
   userName?: string | null;
+  branchId?: string | null;
 }
 
 export interface Customer {
@@ -174,6 +176,7 @@ export interface Customer {
   currentBalance: string;
   usualPaymentMethod: string;
   maxSalesDiscount: string;
+  originBranchId?: string;
   addresses: Address[];
   purchaseHistory: Purchase[];
   creditMovements?: CreditMovement[];

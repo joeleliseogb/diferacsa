@@ -57,6 +57,7 @@ export default function NewDeliveryPage() {
     const [stagedItems, setStagedItems] = useState<StagedItem[]>([]);
     const [routeDate, setRouteDate] = useState<Date | undefined>();
     const [driver, setDriver] = useState<string>('');
+    const [dispatchOrigin, setDispatchOrigin] = useState<string>('wh-matriz-1');
     const [availableDrivers, setAvailableDrivers] = useState<Driver[]>([]);
     const [quantitiesToDeliver, setQuantitiesToDeliver] = useState<Record<string, number>>({});
     
@@ -142,6 +143,8 @@ export default function NewDeliveryPage() {
             stops: [...new Set(stagedItems.map(o => o.customerId))].length,
             totalValue,
             totalItems,
+            dispatchBranchId: dispatchOrigin === 'wh-sucursal-2' ? 'branch-sucursal-2' : 'branch-matriz',
+            warehouseId: dispatchOrigin,
             orders: deliveryOrders,
         };
 
@@ -282,9 +285,26 @@ export default function NewDeliveryPage() {
                                 <SelectValue placeholder="Seleccionar conductor..." />
                             </SelectTrigger>
                             <SelectContent>
+                                <SelectItem value="Melvin">Melvin</SelectItem>
                                 {availableDrivers.map(d => <SelectItem key={d.id} value={d.name}>{d.name}</SelectItem>)}
                             </SelectContent>
                         </Select>
+                    </div>
+                    <div className="space-y-2">
+                        <Label htmlFor="dispatchOrigin">Bodega / Sucursal de Despacho (Origen Físico)</Label>
+                        <Select value={dispatchOrigin} onValueChange={setDispatchOrigin}>
+                            <SelectTrigger id="dispatchOrigin">
+                                <SelectValue placeholder="Seleccionar bodega de despacho..." />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="wh-matriz-1">Casa Matriz (Bodega Principal - Tacaná)</SelectItem>
+                                <SelectItem value="wh-matriz-2">Casa Matriz (Bodega Pesados - Tacaná)</SelectItem>
+                                <SelectItem value="wh-sucursal-2">Sucursal 2 (Bodega Sujchay)</SelectItem>
+                            </SelectContent>
+                        </Select>
+                        <p className="text-[11px] text-muted-foreground">
+                            Permite despachar faltantes desde la sucursal más cercana con trazabilidad multitienda.
+                        </p>
                     </div>
                 </CardContent>
             </Card>

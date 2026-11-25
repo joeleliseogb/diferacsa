@@ -33,7 +33,7 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import { ArrowLeft, Edit, FileText, MapPin, Phone, Mail, Home, CreditCard, DollarSign, Tag, Calendar, Package, Clock, Wallet, Percent, ClipboardList, HandCoins, Banknote, Edit3, PlusCircle, Trash2, ShoppingCart } from "lucide-react"
+import { ArrowLeft, Edit, FileText, MapPin, Phone, Mail, Home, CreditCard, DollarSign, Tag, Calendar, Package, Clock, Wallet, Percent, ClipboardList, HandCoins, Banknote, Edit3, PlusCircle, Trash2, ShoppingCart, Store } from "lucide-react"
 import Link from "next/link"
 import { getCustomer, registerBulkPayment, type Customer, type PaymentMethod, getPaymentMethods, type PurchaseProduct, type Purchase, addCashRegisterMovement, getAllReservations, getProducts, saveReservation, type Reservation, type ReservationProduct, type Product } from '@/lib/servicios';
 import { Skeleton } from '@/components/ui/skeleton'
@@ -363,6 +363,12 @@ export default function PaginaDetalleCliente() {
                     <span className="flex items-center gap-2 text-muted-foreground"><FileText className="h-4 w-4"/> Pago Habitual</span>
                     <span className="font-semibold">{cliente.usualPaymentMethod}</span>
                   </div>
+                  <div className="flex justify-between items-center">
+                    <span className="flex items-center gap-2 text-muted-foreground"><Store className="h-4 w-4"/> Sucursal de Alta</span>
+                    <Badge variant="outline" className={cliente.originBranchId === 'branch-sucursal-2' ? 'border-amber-500 text-amber-700 bg-amber-50 dark:bg-amber-950/30 dark:text-amber-300' : 'border-blue-500 text-blue-700 bg-blue-50 dark:bg-blue-950/30 dark:text-blue-300'}>
+                      {cliente.originBranchId === 'branch-sucursal-2' ? 'Sucursal 2 (Sujchay)' : 'Casa Matriz (Tacaná)'}
+                    </Badge>
+                  </div>
                 </CardContent>
               </Card>
               
@@ -443,7 +449,12 @@ export default function PaginaDetalleCliente() {
                           <AccordionTrigger className="hover:no-underline">
                             <div className="flex justify-between items-center w-full pr-4">
                               <div className="text-left">
-                                <p className="font-semibold">{compra.invoice}</p>
+                                <div className="flex items-center gap-2">
+                                  <p className="font-semibold">{compra.invoice}</p>
+                                  <Badge variant="outline" className={compra.branchId === 'branch-sucursal-2' ? 'border-amber-500 text-amber-700 bg-amber-50 dark:bg-amber-950/30 dark:text-amber-300' : 'border-blue-500 text-blue-700 bg-blue-50 dark:bg-blue-950/30 dark:text-blue-300'}>
+                                    {compra.branchId === 'branch-sucursal-2' ? 'Sujchay' : 'Casa Matriz'}
+                                  </Badge>
+                                </div>
                                 <p className="text-sm text-muted-foreground">{compra.date}</p>
                               </div>
                               <Badge variant={obtenerVarianteEstadoDocumento(compra.status, compra.dueDate)}>
@@ -511,6 +522,7 @@ export default function PaginaDetalleCliente() {
                                       <TableHeader>
                                           <TableRow>
                                               <TableHead>Fecha</TableHead>
+                                              <TableHead>Sucursal Cobro</TableHead>
                                               <TableHead>Método</TableHead>
                                               <TableHead>No. Doc</TableHead>
                                               <TableHead className="text-right">Monto</TableHead>
@@ -520,6 +532,11 @@ export default function PaginaDetalleCliente() {
                                           {compra.payments.map((payment, index) => (
                                               <TableRow key={index}>
                                                   <TableCell>{format(new Date(payment.date), 'dd/MM/yyyy')}</TableCell>
+                                                  <TableCell>
+                                                    <Badge variant="outline" className="text-xs">
+                                                      {payment.branchId === 'branch-sucursal-2' ? 'Sujchay' : 'Casa Matriz'}
+                                                    </Badge>
+                                                  </TableCell>
                                                   <TableCell>{payment.method}</TableCell>
                                                   <TableCell>{payment.documentNumber}</TableCell>
                                                   <TableCell className="text-right font-medium">Q{payment.amount.toFixed(2)}</TableCell>

@@ -509,6 +509,7 @@ export async function getAllInvoices(): Promise<InvoiceWithCustomerAndBalance[]>
           customerId: item.customerId,
           customerName: item.customerName,
           remaining: item.remaining,
+          branchId: item.branchId || 'branch-matriz',
           payments: [],
         }));
       }

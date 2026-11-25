@@ -3,6 +3,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
+import Image from 'next/image';
 import {
   saveProduct,
   generateNewProductId,
@@ -19,6 +20,7 @@ import {
   type Tax,
   type Supplier,
 } from '@/lib/servicios';
+import type { ProductImage } from '@/lib/product-data';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -28,6 +30,7 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
+  CardDescription,
 } from '@/components/ui/card';
 import {
   Select,
@@ -45,9 +48,15 @@ import {
   Barcode,
   Users,
   Star,
+  UploadCloud,
+  Cloud,
+  Link as LinkIcon,
+  Loader2,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
+import { Badge } from '@/components/ui/badge';
+import { formatGoogleDriveDirectUrl } from '@/lib/google-drive-service';
 
 interface NewProductFormProps {
     onProductCreated: (product: Product) => void;
@@ -273,6 +282,88 @@ export default function NewProductForm({ onProductCreated, warehouses, priceTier
     setProduct(prev => prev ? { ...prev, suppliers: newSuppliers } : prev);
   }
 
+  // Gestor de Múltiples Imágenes y Google Drive
+  const [imageUrlInput, setImageUrlInput] = useState('');
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleAddImageUrl = (urlToAdd?: string) => {
+    const rawUrl = (urlToAdd || imageUrlInput).trim();
+    if (!rawUrl || !product) return;
+
+    const formatted = formatGoogleDriveDirectUrl(rawUrl);
+    const newImage: ProductImage = {
+      id: Date.now() + Math.floor(Math.random() * 1000),
+      url: formatted.directUrl,
+      isPrimary: !product.images || product.images.length === 0,
+    };
+
+    setProduct(prev => ({
+      ...prev,
+      images: [...(prev.images || []), newImage],
+    }));
+
+    setImageUrlInput('');
+  };
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0 || !product) return;
+
+    setIsUploadingImage(true);
+    const newImages: ProductImage[] = [];
+    const currentImages = [...(product.images || [])];
+    const totalFiles = files.length;
+    let processed = 0;
+
+    Array.from(files).forEach((file, index) => {
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        const base64Url = event.target?.result as string;
+        if (base64Url) {
+          newImages.push({
+            id: Date.now() + index,
+            url: base64Url,
+            isPrimary: currentImages.length === 0 && index === 0,
+          });
+        }
+        processed++;
+        if (processed === totalFiles) {
+          setProduct(prev => ({
+            ...prev,
+            images: [...(prev.images || []), ...newImages],
+          }));
+          setIsUploadingImage(false);
+          if (fileInputRef.current) fileInputRef.current.value = '';
+        }
+      };
+      reader.onerror = () => {
+        processed++;
+        if (processed === totalFiles) setIsUploadingImage(false);
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
+  const removeImage = (imageId: number) => {
+    if (!product?.images) return;
+    const wasPrimary = product.images.find(img => img.id === imageId)?.isPrimary;
+    const updatedImages = product.images.filter(img => img.id !== imageId);
+    if (wasPrimary && updatedImages.length > 0) {
+      updatedImages[0].isPrimary = true;
+    }
+    setProduct(prev => ({ ...prev, images: updatedImages }));
+  };
+
+  const setPrimaryImage = (imageId: number) => {
+    if (!product?.images) return;
+    const updatedImages = product.images.map(img => ({
+      ...img,
+      isPrimary: img.id === imageId,
+    }));
+    setProduct(prev => ({ ...prev, images: updatedImages }));
+  };
+
   const handleSaveChanges = async () => {
     if (!product) return;
     
@@ -373,6 +464,180 @@ export default function NewProductForm({ onProductCreated, warehouses, priceTier
                             </div>
                         ))}
                         <div className="flex justify-center pt-2"><Button variant="outline" onClick={addSupplier}><PlusCircle className="mr-2"/>Añadir Proveedor</Button></div>
+                    </CardContent>
+                </Card>
+
+                {/* Gestión de Múltiples Fotografías y Almacenamiento Google Drive */}
+                <Card>
+                    <CardHeader className="flex flex-row items-center justify-between pb-3">
+                        <div>
+                            <CardTitle className="flex items-center gap-2">
+                                <ImageIcon className="h-5 w-5 text-primary" />
+                                Fotografías del Catálogo ({(product?.images || []).length})
+                            </CardTitle>
+                            <CardDescription>
+                                Añade múltiples imágenes vinculando Google Drive o cargándolas desde tu dispositivo.
+                            </CardDescription>
+                        </div>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                        <div className="p-3 rounded-xl border border-primary/20 bg-primary/5 flex items-start gap-3">
+                            <Cloud className="h-5 w-5 text-primary shrink-0 mt-0.5" />
+                            <div className="text-xs space-y-1">
+                                <p className="font-semibold text-foreground">
+                                    Almacenamiento Cloud en Google Drive
+                                </p>
+                                <p className="text-muted-foreground leading-relaxed">
+                                    Pega enlaces de fotos en Google Drive para no saturar el servidor local.
+                                </p>
+                            </div>
+                        </div>
+
+                        {/* Controles para añadir imagen */}
+                        <div className="grid md:grid-cols-2 gap-3">
+                            {/* Opción A: Enlace de Google Drive / Web */}
+                            <div className="p-3 rounded-xl border bg-card space-y-2">
+                                <Label htmlFor="drive-url-input-modal" className="text-xs font-semibold flex items-center gap-1.5">
+                                    <LinkIcon className="h-3.5 w-3.5 text-primary" />
+                                    Google Drive o URL Web
+                                </Label>
+                                <div className="flex gap-2">
+                                    <Input
+                                        id="drive-url-input-modal"
+                                        placeholder="https://drive.google.com/... o ID"
+                                        value={imageUrlInput}
+                                        onChange={(e) => setImageUrlInput(e.target.value)}
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'Enter') {
+                                                e.preventDefault();
+                                                handleAddImageUrl();
+                                            }
+                                        }}
+                                        className="text-xs font-mono"
+                                    />
+                                    <Button 
+                                        type="button" 
+                                        size="sm" 
+                                        onClick={() => handleAddImageUrl()}
+                                        disabled={!imageUrlInput.trim()}
+                                        className="gap-1 shrink-0 text-xs"
+                                    >
+                                        <PlusCircle className="h-3.5 w-3.5" />
+                                        Añadir
+                                    </Button>
+                                </div>
+                            </div>
+
+                            {/* Opción B: Subida local de múltiples archivos */}
+                            <div className="p-3 rounded-xl border bg-card space-y-2">
+                                <Label className="text-xs font-semibold flex items-center gap-1.5">
+                                    <UploadCloud className="h-3.5 w-3.5 text-primary" />
+                                    Subir Fotos desde tu Dispositivo
+                                </Label>
+                                <div className="flex items-center gap-2">
+                                    <input
+                                        ref={fileInputRef}
+                                        type="file"
+                                        accept="image/*"
+                                        multiple
+                                        onChange={handleFileUpload}
+                                        className="hidden"
+                                        id="modal-file-upload-multiple"
+                                    />
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() => fileInputRef.current?.click()}
+                                        disabled={isUploadingImage}
+                                        className="w-full gap-2 text-xs h-9 border-dashed"
+                                    >
+                                        {isUploadingImage ? (
+                                            <>
+                                                <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                                                Procesando imágenes...
+                                            </>
+                                        ) : (
+                                            <>
+                                                <UploadCloud className="h-4 w-4 text-primary" />
+                                                Seleccionar fotos
+                                            </>
+                                        )}
+                                    </Button>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Cuadrícula de Imágenes Existentes */}
+                        <div className="space-y-2">
+                            {(product?.images || []).length > 0 ? (
+                                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                                    {(product?.images || []).map((img, index) => {
+                                        const isDriveUrl = img.url.includes('googleusercontent') || img.url.includes('drive.google');
+                                        return (
+                                            <div
+                                                key={img.id || index}
+                                                className={cn(
+                                                    "group relative rounded-xl border overflow-hidden bg-muted/20 transition-all flex flex-col justify-between p-2 space-y-2",
+                                                    img.isPrimary ? "ring-2 ring-primary border-primary bg-primary/5" : "hover:border-primary/50"
+                                                )}
+                                            >
+                                                <div className="relative aspect-square rounded-lg overflow-hidden bg-background border flex items-center justify-center">
+                                                    <Image
+                                                        src={img.url}
+                                                        alt={`Foto ${index + 1}`}
+                                                        width={200}
+                                                        height={200}
+                                                        className="object-cover w-full h-full"
+                                                    />
+                                                    {img.isPrimary && (
+                                                        <Badge className="absolute top-1.5 left-1.5 bg-primary text-primary-foreground text-[9px] px-1.5 py-0 shadow-xs font-semibold">
+                                                            Portada
+                                                        </Badge>
+                                                    )}
+                                                    {isDriveUrl && (
+                                                        <Badge variant="secondary" className="absolute bottom-1.5 left-1.5 text-[8.5px] px-1 py-0 bg-background/85 backdrop-blur-xs text-primary font-medium flex items-center gap-0.5">
+                                                            <Cloud className="h-2.5 w-2.5" />
+                                                            Drive
+                                                        </Badge>
+                                                    )}
+                                                </div>
+
+                                                <div className="flex items-center justify-between gap-1 pt-1 border-t border-border/50">
+                                                    <Button
+                                                        type="button"
+                                                        variant={img.isPrimary ? "default" : "outline"}
+                                                        size="sm"
+                                                        onClick={() => setPrimaryImage(img.id)}
+                                                        className="h-6 text-[10px] px-1.5 gap-1 flex-grow"
+                                                    >
+                                                        <Star className={cn("h-3 w-3", img.isPrimary ? "fill-current text-primary-foreground" : "text-muted-foreground")} />
+                                                        {img.isPrimary ? "Principal" : "Hacer Portada"}
+                                                    </Button>
+                                                    <Button
+                                                        type="button"
+                                                        variant="ghost"
+                                                        size="icon"
+                                                        onClick={() => removeImage(img.id)}
+                                                        className="h-6 w-6 text-destructive hover:bg-destructive/10 shrink-0"
+                                                        title="Eliminar fotografía"
+                                                    >
+                                                        <Trash2 className="h-3 w-3" />
+                                                    </Button>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            ) : (
+                                <div className="text-center p-6 border-2 border-dashed rounded-xl bg-muted/10">
+                                    <ImageIcon className="mx-auto h-7 w-7 text-muted-foreground/50 mb-1.5" />
+                                    <p className="text-xs text-muted-foreground">
+                                        Sin fotos añadidas aún.
+                                    </p>
+                                </div>
+                            )}
+                        </div>
                     </CardContent>
                 </Card>
             </div>

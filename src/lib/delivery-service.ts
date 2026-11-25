@@ -18,6 +18,8 @@ export interface DeliveryRoute {
     stops: number;
     totalValue: number;
     totalItems: number;
+    dispatchBranchId?: string;
+    warehouseId?: string;
     orders: Order[];
 }
 

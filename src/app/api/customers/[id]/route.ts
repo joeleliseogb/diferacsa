@@ -65,6 +65,7 @@ export async function GET(
         amount: cm.credit,
         method: cm.reason || 'Abono a Crédito',
         documentNumber: cm.id,
+        branchId: cm.branchId || 'branch-matriz',
       })),
       branchId: inv.branchId,
     }));
@@ -78,6 +79,7 @@ export async function GET(
       balance: cm.balance,
       invoiceId: cm.invoiceId,
       userName: cm.userName,
+      branchId: cm.branchId || 'branch-matriz',
     }));
 
     const formatted: Customer = {
@@ -97,6 +99,7 @@ export async function GET(
       currentBalance: `Q${c.currentBalance.toFixed(2)}`,
       usualPaymentMethod: c.hasCredit ? 'Crédito' : 'Efectivo',
       maxSalesDiscount: `${c.maxDiscount}%`,
+      originBranchId: c.originBranchId || 'branch-matriz',
       addresses: c.address ? [{ id: 1, street: c.address, city: 'Tacaná', isPrimary: true }] : [],
       purchaseHistory: purchases,
       creditMovements: creditHistory,

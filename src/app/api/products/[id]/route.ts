@@ -35,11 +35,44 @@ export async function GET(
       return NextResponse.json({ error: 'Producto no encontrado' }, { status: 404 });
     }
 
-    const stockList = p.stocks.map((s) => ({
-      warehouseId: 1,
-      warehouseName: 'Bodega Principal / Sala de Ventas',
-      quantity: s.quantity,
-    }));
+    const standardWarehouses = [
+      {
+        warehouseId: 1,
+        dbIds: ['wh-matriz-1', '1'],
+        warehouseName: 'Bodega Principal / Sala de Ventas',
+        branchName: 'Casa Matriz (Tacaná)',
+        branchCode: 'MATRIZ',
+      },
+      {
+        warehouseId: 2,
+        dbIds: ['wh-matriz-2', '2'],
+        warehouseName: 'Bodega Secundaria / Material Pesado',
+        branchName: 'Casa Matriz (Tacaná)',
+        branchCode: 'MATRIZ',
+      },
+      {
+        warehouseId: 3,
+        dbIds: ['wh-sucursal-2', '3', 'wh-sujchay'],
+        warehouseName: 'Bodega Sujchay',
+        branchName: 'Sucursal 2 (Sujchay)',
+        branchCode: 'SUJCHAY',
+      },
+    ];
+
+    const stockList = standardWarehouses.map((sw) => {
+      const match = (p.stocks || []).find((s: any) =>
+        sw.dbIds.includes(s.warehouseId) ||
+        (sw.warehouseId === 2 && String(s.warehouseId).includes('mat2')) ||
+        (sw.warehouseId === 3 && String(s.warehouseId).toLowerCase().includes('suj'))
+      );
+      return {
+        warehouseId: sw.warehouseId,
+        warehouseName: sw.warehouseName,
+        branchName: sw.branchName,
+        branchCode: sw.branchCode,
+        quantity: match ? match.quantity : 0,
+      };
+    });
 
     const priceList = p.prices.map((pr, idx) => ({
       tierId: idx + 1,
@@ -49,6 +82,19 @@ export async function GET(
 
     if (priceList.length === 0) {
       priceList.push({ tierId: 1, tierName: 'Normal', price: 0 });
+    }
+
+    let productImages: any[] = [];
+    if (p.images) {
+      try {
+        const parsed = JSON.parse(p.images);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          productImages = parsed;
+        }
+      } catch {}
+    }
+    if (productImages.length === 0) {
+      productImages = [{ id: 1, url: '/placeholder.svg', isPrimary: true }];
     }
 
     const formatted: Product = {
@@ -61,7 +107,7 @@ export async function GET(
         { id: 2, type: 'EAN', value: p.barcode || p.sku },
       ],
       attributes: { size: 'Estándar', color: 'N/A' },
-      images: [{ id: 1, url: '/placeholder.svg', isPrimary: true }],
+      images: productImages,
       stock: stockList.length > 0 ? stockList : [{ warehouseId: 1, warehouseName: 'Bodega Principal', quantity: 0 }],
       reservedStock: 0,
       prices: priceList,
@@ -88,6 +134,8 @@ export async function PUT(
 
     const sku = body.codes?.find((c) => c.type === 'SKU')?.value || body.id;
 
+    const imagesStr = JSON.stringify(body.images || []);
+
     // Actualizar producto base
     await prisma.product.upsert({
       where: { id },
@@ -95,6 +143,7 @@ export async function PUT(
         name: body.name,
         description: body.description,
         sku,
+        images: imagesStr,
         isService: body.isService || false,
         taxRate: body.tax?.rate || 0.12,
         categoryId: body.family?.id || 1,
@@ -104,6 +153,7 @@ export async function PUT(
         sku,
         name: body.name,
         description: body.description,
+        images: imagesStr,
         isService: body.isService || false,
         taxRate: body.tax?.rate || 0.12,
         categoryId: body.family?.id || 1,
@@ -130,20 +180,25 @@ export async function PUT(
       }
     }
 
-    // Actualizar stock
+    // Actualizar stock por cada bodega
     if (body.stock && body.stock.length > 0) {
       for (const st of body.stock) {
+        const targetWhId = 
+          st.warehouseId === 2 || String(st.warehouseId) === '2' ? 'wh-matriz-2' :
+          st.warehouseId === 3 || String(st.warehouseId) === '3' ? 'wh-sucursal-2' :
+          String(st.warehouseId).startsWith('wh-') ? String(st.warehouseId) : 'wh-matriz-1';
+
         await prisma.productStock.upsert({
           where: {
             productId_warehouseId: {
               productId: id,
-              warehouseId: 'wh-matriz-1',
+              warehouseId: targetWhId,
             },
           },
           update: { quantity: st.quantity },
           create: {
             productId: id,
-            warehouseId: 'wh-matriz-1',
+            warehouseId: targetWhId,
             quantity: st.quantity,
           },
         });

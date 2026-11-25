@@ -1,0 +1,25 @@
+\usepackage{fancyhdr}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{xcolor}
+
+\definecolor{corporateblue}{RGB}{20, 50, 95}
+\definecolor{goldaccent}{RGB}{185, 130, 20}
+\definecolor{slateborder}{RGB}{220, 225, 230}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textbf{\textcolor{corporateblue}{Diferacsa - Ferretería González}} \textbar\ \textsf{SG-Tienda}}
+\fancyhead[R]{\small\textit{Manual de Usuario y Operaciones Multitienda}}
+\fancyfoot[L]{\small\textsf{\textcolor{gray}{Casa Matriz (Tacaná) \& Sucursal 2 (Sujchay)}}}
+\fancyfoot[R]{\small\textbf{\thepage}}
+
+\renewcommand{\headrulewidth}{0.6pt}
+\renewcommand{\footrulewidth}{0.4pt}
+
+% Section styling adjustments
+\usepackage{titlesec}
+\titleformat{\section}{\Large\bfseries\color{corporateblue}}{\thesection}{1em}{}
+\titleformat{\subsection}{\large\bfseries\color{corporateblue!85}}{\thesubsection}{1em}{}
+\titleformat{\subsubsection}{\normalsize\bfseries\color{corporateblue!70}}{\thesubsubsection}{1em}{}

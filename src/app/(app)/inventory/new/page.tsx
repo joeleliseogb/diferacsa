@@ -3,9 +3,10 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
+import Image from 'next/image';
 import { saveProduct } from '@/lib/product-service';
 import { generateNewProductId } from '@/lib/servicios';
-import type { Product, ProductSupplier } from '@/lib/product-data';
+import type { Product, ProductSupplier, ProductImage } from '@/lib/product-data';
 import {
   getWarehouses,
   getPriceTiers,
@@ -30,6 +31,7 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
+  CardDescription,
 } from '@/components/ui/card';
 import {
   Select,
@@ -49,9 +51,15 @@ import {
   Barcode,
   Users,
   Star,
+  UploadCloud,
+  Cloud,
+  Link as LinkIcon,
+  Loader2,
 } from 'lucide-react';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
+import { Badge } from '@/components/ui/badge';
+import { formatGoogleDriveDirectUrl, getGoogleDriveConfig } from '@/lib/google-drive-service';
 
 
 export default function NewProductPage() {
@@ -275,6 +283,89 @@ export default function NewProductPage() {
     setProduct(prev => prev ? { ...prev, suppliers: newSuppliers } : prev);
   }
 
+  // Gestor de Múltiples Imágenes y Google Drive
+  const [imageUrlInput, setImageUrlInput] = useState('');
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const gdriveConfig = getGoogleDriveConfig();
+
+  const handleAddImageUrl = (urlToAdd?: string) => {
+    const rawUrl = (urlToAdd || imageUrlInput).trim();
+    if (!rawUrl || !product) return;
+
+    const formatted = formatGoogleDriveDirectUrl(rawUrl);
+    const newImage: ProductImage = {
+      id: Date.now() + Math.floor(Math.random() * 1000),
+      url: formatted.directUrl,
+      isPrimary: !product.images || product.images.length === 0,
+    };
+
+    setProduct(prev => ({
+      ...prev,
+      images: [...(prev.images || []), newImage],
+    }));
+
+    setImageUrlInput('');
+  };
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0 || !product) return;
+
+    setIsUploadingImage(true);
+    const newImages: ProductImage[] = [];
+    const currentImages = [...(product.images || [])];
+    const totalFiles = files.length;
+    let processed = 0;
+
+    Array.from(files).forEach((file, index) => {
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        const base64Url = event.target?.result as string;
+        if (base64Url) {
+          newImages.push({
+            id: Date.now() + index,
+            url: base64Url,
+            isPrimary: currentImages.length === 0 && index === 0,
+          });
+        }
+        processed++;
+        if (processed === totalFiles) {
+          setProduct(prev => ({
+            ...prev,
+            images: [...(prev.images || []), ...newImages],
+          }));
+          setIsUploadingImage(false);
+          if (fileInputRef.current) fileInputRef.current.value = '';
+        }
+      };
+      reader.onerror = () => {
+        processed++;
+        if (processed === totalFiles) setIsUploadingImage(false);
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
+  const removeImage = (imageId: number) => {
+    if (!product?.images) return;
+    const wasPrimary = product.images.find(img => img.id === imageId)?.isPrimary;
+    const updatedImages = product.images.filter(img => img.id !== imageId);
+    if (wasPrimary && updatedImages.length > 0) {
+      updatedImages[0].isPrimary = true;
+    }
+    setProduct(prev => ({ ...prev, images: updatedImages }));
+  };
+
+  const setPrimaryImage = (imageId: number) => {
+    if (!product?.images) return;
+    const updatedImages = product.images.map(img => ({
+      ...img,
+      isPrimary: img.id === imageId,
+    }));
+    setProduct(prev => ({ ...prev, images: updatedImages }));
+  };
+
   const handleSaveChanges = async () => {
     if (!product) return;
 
@@ -477,12 +568,198 @@ export default function NewProductPage() {
               </div>
             </CardContent>
           </Card>
-           <Card>
-            <CardHeader><CardTitle className="flex items-center gap-2"><ImageIcon />Imágenes</CardTitle></CardHeader>
-            <CardContent>
-                 <div className="text-center p-8 border-2 border-dashed rounded-lg">
-                    <p className="text-muted-foreground">La carga de imágenes no está implementada.</p>
+          {/* Gestión de Múltiples Fotografías y Almacenamiento Google Drive */}
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between pb-3">
+              <div>
+                <CardTitle className="flex items-center gap-2">
+                  <ImageIcon className="h-5 w-5 text-primary" />
+                  Fotografías del Catálogo ({(product?.images || []).length})
+                </CardTitle>
+                <CardDescription>
+                  Añade múltiples imágenes vinculando archivos de Google Drive o cargándolos directamente.
+                </CardDescription>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {/* Información de Integración con Google Drive */}
+              <div className="p-3.5 rounded-xl border border-primary/20 bg-primary/5 flex items-start gap-3">
+                <Cloud className="h-5 w-5 text-primary shrink-0 mt-0.5" />
+                <div className="text-xs space-y-1">
+                  <p className="font-semibold text-foreground">
+                    Almacenamiento Cloud en Google Drive
+                  </p>
+                  <p className="text-muted-foreground leading-relaxed">
+                    Para no saturar el servidor local, puedes pegar los enlaces de imágenes almacenadas en Google Drive o la web. El sistema optimiza y sirve las imágenes a través de la red global de Google.
+                  </p>
                 </div>
+              </div>
+
+              {/* Controles para añadir imagen */}
+              <div className="grid md:grid-cols-2 gap-3">
+                {/* Opción A: Enlace de Google Drive / Web */}
+                <div className="p-3 rounded-xl border bg-card space-y-2">
+                  <Label htmlFor="drive-url-input" className="text-xs font-semibold flex items-center gap-1.5">
+                    <LinkIcon className="h-3.5 w-3.5 text-primary" />
+                    Vincular desde Google Drive o URL Web
+                  </Label>
+                  <div className="flex gap-2">
+                    <Input
+                      id="drive-url-input"
+                      placeholder="https://drive.google.com/file/d/... o ID"
+                      value={imageUrlInput}
+                      onChange={(e) => setImageUrlInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleAddImageUrl();
+                        }
+                      }}
+                      className="text-xs font-mono"
+                    />
+                    <Button 
+                      type="button" 
+                      size="sm" 
+                      onClick={() => handleAddImageUrl()}
+                      disabled={!imageUrlInput.trim()}
+                      className="gap-1 shrink-0 text-xs"
+                    >
+                      <PlusCircle className="h-3.5 w-3.5" />
+                      Añadir
+                    </Button>
+                  </div>
+                  <span className="text-[10px] text-muted-foreground block">
+                    Admite enlaces de Google Drive, Unsplash, Imgur o CDNs externos.
+                  </span>
+                </div>
+
+                {/* Opción B: Subida local de múltiples archivos */}
+                <div className="p-3 rounded-xl border bg-card space-y-2">
+                  <Label className="text-xs font-semibold flex items-center gap-1.5">
+                    <UploadCloud className="h-3.5 w-3.5 text-primary" />
+                    Subir Fotos desde tu Dispositivo (Múltiple)
+                  </Label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      onChange={handleFileUpload}
+                      className="hidden"
+                      id="file-upload-multiple"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={isUploadingImage}
+                      className="w-full gap-2 text-xs h-9 border-dashed"
+                    >
+                      {isUploadingImage ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                          Procesando imágenes...
+                        </>
+                      ) : (
+                        <>
+                          <UploadCloud className="h-4 w-4 text-primary" />
+                          Seleccionar 1 o varias fotos del equipo
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                  <span className="text-[10px] text-muted-foreground block">
+                    Formatos JPG, PNG, WEBP. Se convierten automáticamente para vista previa.
+                  </span>
+                </div>
+              </div>
+
+              {/* Cuadrícula de Imágenes Existentes */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                    Fotografías del Producto ({(product?.images || []).length})
+                  </span>
+                  {(product?.images || []).length > 0 && (
+                    <span className="text-[11px] text-muted-foreground">
+                      Haz clic en la estrella para definir la foto principal de portada
+                    </span>
+                  )}
+                </div>
+
+                {(product?.images || []).length > 0 ? (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                    {(product?.images || []).map((img, index) => {
+                      const isDriveUrl = img.url.includes('googleusercontent') || img.url.includes('drive.google');
+                      return (
+                        <div
+                          key={img.id || index}
+                          className={cn(
+                            "group relative rounded-xl border overflow-hidden bg-muted/20 transition-all flex flex-col justify-between p-2 space-y-2",
+                            img.isPrimary ? "ring-2 ring-primary border-primary bg-primary/5" : "hover:border-primary/50"
+                          )}
+                        >
+                          <div className="relative aspect-square rounded-lg overflow-hidden bg-background border flex items-center justify-center">
+                            <Image
+                              src={img.url}
+                              alt={`Foto ${index + 1}`}
+                              width={200}
+                              height={200}
+                              className="object-cover w-full h-full"
+                            />
+                            {img.isPrimary && (
+                              <Badge className="absolute top-1.5 left-1.5 bg-primary text-primary-foreground text-[9px] px-1.5 py-0 shadow-xs font-semibold">
+                                Portada
+                              </Badge>
+                            )}
+                            {isDriveUrl && (
+                              <Badge variant="secondary" className="absolute bottom-1.5 left-1.5 text-[8.5px] px-1 py-0 bg-background/85 backdrop-blur-xs text-primary font-medium flex items-center gap-0.5">
+                                <Cloud className="h-2.5 w-2.5" />
+                                Drive
+                              </Badge>
+                            )}
+                          </div>
+
+                          <div className="flex items-center justify-between gap-1 pt-1 border-t border-border/50">
+                            <Button
+                              type="button"
+                              variant={img.isPrimary ? "default" : "outline"}
+                              size="sm"
+                              onClick={() => setPrimaryImage(img.id)}
+                              className="h-6 text-[10px] px-1.5 gap-1 flex-grow"
+                            >
+                              <Star className={cn("h-3 w-3", img.isPrimary ? "fill-current text-primary-foreground" : "text-muted-foreground")} />
+                              {img.isPrimary ? "Principal" : "Hacer Portada"}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => removeImage(img.id)}
+                              className="h-6 w-6 text-destructive hover:bg-destructive/10 shrink-0"
+                              title="Eliminar fotografía"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </Button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="text-center p-8 border-2 border-dashed rounded-xl bg-muted/10">
+                    <ImageIcon className="mx-auto h-8 w-8 text-muted-foreground/50 mb-2" />
+                    <p className="text-xs text-muted-foreground">
+                      No hay fotos añadidas para este artículo aún.
+                    </p>
+                    <p className="text-[11px] text-muted-foreground/70 mt-1">
+                      Pega un enlace de Google Drive o selecciona fotos desde tu equipo arriba.
+                    </p>
+                  </div>
+                )}
+              </div>
             </CardContent>
           </Card>
         </div>

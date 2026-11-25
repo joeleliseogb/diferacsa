@@ -16,6 +16,8 @@ export interface ProductStock {
   warehouseId: number;
   warehouseName: string;
   quantity: number;
+  branchName?: string;
+  branchCode?: string;
 }
 
 export interface ProductPrice {

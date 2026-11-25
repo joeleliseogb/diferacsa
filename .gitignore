@@ -50,3 +50,9 @@ next-env.d.ts
 # firebase
 firebase-debug.log
 firestore-debug.log
+
+# python & backups
+__pycache__/
+*.pyc
+*.zip
+Sucursal 2/

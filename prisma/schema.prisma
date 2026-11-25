@@ -60,8 +60,10 @@ model Product {
   barcode     String?
   name        String
   description String?
+  images      String?
   categoryId  Int?
   category    Category?      @relation(fields: [categoryId], references: [id])
+  originBranchId String?     @default("branch-matriz")
   taxRate     Float          @default(0.12)
   isService   Boolean        @default(false)
   salesCount  Float          @default(0)
@@ -118,6 +120,7 @@ model Customer {
   hasCredit        Boolean   @default(false)
   maxDiscount      Float     @default(0)
   priceTier        String    @default("Normal")
+  originBranchId   String?   @default("branch-matriz")
   invoices         Invoice[]
   creditMovements  CustomerCreditMovement[]
   createdAt        DateTime  @default(now())
@@ -286,6 +289,7 @@ model CustomerCreditMovement {
   customer    Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
   invoiceId   String?
   invoice     Invoice?  @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  branchId    String?   @default("branch-matriz")
   date        DateTime  @default(now())
   reason      String?
   debit       Float     @default(0)
@@ -296,6 +300,7 @@ model CustomerCreditMovement {
 
   @@index([customerId])
   @@index([invoiceId])
+  @@index([branchId])
   @@index([date])
 }
 
@@ -304,29 +309,37 @@ model CustomerCreditMovement {
 // ----------------------------------------------------
 
 model Delivery {
-  id          String         @id
-  invoiceId   String
-  invoice     Invoice        @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-  date        DateTime       @default(now())
-  status      String         @default("ENTREGADO") // "PENDIENTE", "EN_RUTA", "ENTREGADO", "CANCELADO"
-  notes       String?
-  items       DeliveryItem[]
-  createdAt   DateTime       @default(now())
+  id               String         @id
+  invoiceId        String
+  invoice          Invoice        @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  dispatchBranchId String?        @default("branch-matriz")
+  warehouseId      String?        @default("wh-matriz-1")
+  date             DateTime       @default(now())
+  status           String         @default("ENTREGADO") // "PENDIENTE", "EN_RUTA", "ENTREGADO", "CANCELADO"
+  notes            String?
+  items            DeliveryItem[]
+  createdAt        DateTime       @default(now())
 
   @@index([invoiceId])
+  @@index([dispatchBranchId])
+  @@index([warehouseId])
   @@index([date])
 }
 
 model DeliveryItem {
-  id            String      @id
-  deliveryId    String
-  delivery      Delivery    @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
-  invoiceItemId String
-  invoiceItem   InvoiceItem @relation(fields: [invoiceItemId], references: [id], onDelete: Cascade)
-  quantity      Float
+  id               String      @id
+  deliveryId       String
+  delivery         Delivery    @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  invoiceItemId    String
+  invoiceItem      InvoiceItem @relation(fields: [invoiceItemId], references: [id], onDelete: Cascade)
+  dispatchBranchId String?     @default("branch-matriz")
+  warehouseId      String?     @default("wh-matriz-1")
+  quantity         Float
 
   @@index([deliveryId])
   @@index([invoiceItemId])
+  @@index([dispatchBranchId])
+  @@index([warehouseId])
 }
 
 // ----------------------------------------------------
