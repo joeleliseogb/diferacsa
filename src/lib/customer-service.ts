@@ -49,6 +49,21 @@ async function seedCustomersIfEmpty() {
         if (memoryCustomers.length === 0) {
             console.log("Seeding initial customers to memory...");
             memoryCustomers = JSON.parse(JSON.stringify(initialCustomers));
+        } else {
+            // Asegurar que las órdenes y presupuestos iniciales estén presentes en memoria
+            initialCustomers.forEach(initC => {
+                const existing = memoryCustomers.find(m => m.id === initC.id || m.nit === initC.nit);
+                if (existing) {
+                    if (!existing.orders || existing.orders.length === 0) {
+                        existing.orders = JSON.parse(JSON.stringify(initC.orders || []));
+                    }
+                    if (!existing.quotes || existing.quotes.length === 0) {
+                        existing.quotes = JSON.parse(JSON.stringify(initC.quotes || []));
+                    }
+                } else {
+                    memoryCustomers.push(JSON.parse(JSON.stringify(initC)));
+                }
+            });
         }
         // El "Cliente General" (id '0') debe existir para poder registrar
         // las ventas de mostrador sin cliente asociado.
@@ -81,7 +96,18 @@ export async function getCustomers(searchTerm?: string): Promise<Customer[]> {
     if (res.ok) {
       const data = await res.json();
       if (data.items && data.items.length > 0) {
-        return data.items;
+        await ensureDataIsSeeded();
+        return data.items.map((apiCust: Customer) => {
+          const mem = memoryCustomers.find(m => m.id === apiCust.id || m.nit === apiCust.nit || m.name === apiCust.name);
+          return {
+            ...apiCust,
+            orders: mem?.orders && mem.orders.length > 0 ? mem.orders : (apiCust.orders || []),
+            quotes: mem?.quotes && mem.quotes.length > 0 ? mem.quotes : (apiCust.quotes || []),
+            purchaseHistory: mem?.purchaseHistory && mem.purchaseHistory.length > 0 ? mem.purchaseHistory : (apiCust.purchaseHistory || []),
+            reservations: mem?.reservations || [],
+            repairOrders: mem?.repairOrders || [],
+          };
+        });
       }
     }
   } catch {
@@ -266,30 +292,29 @@ export async function getAllOrders(): Promise<OrderWithCustomer[]> {
     const customers = await getCustomers();
     let allOrders: OrderWithCustomer[] = [];
 
-    if (db) {
-        for (const customer of customers) {
-            if (customer.id === '0') continue;
-            const ordersCol = collection(db, 'customers', customer.id, 'orders');
-            const ordersSnapshot = await getDocs(ordersCol);
-            ordersSnapshot.forEach(doc => {
-                allOrders.push({
-                    ...(doc.data() as Order),
-                    customerId: customer.id,
-                    customerName: customer.name,
-                });
+    // Combinar clientes de API con memoria para que los pedidos locales y semilla estén siempre disponibles
+    const customerMap = new Map<string, Customer>();
+    memoryCustomers.forEach(c => {
+        if (c.id !== '0') customerMap.set(c.id, c);
+    });
+    customers.forEach(c => {
+        if (c.id !== '0') {
+            const mem = customerMap.get(c.id);
+            customerMap.set(c.id, {
+                ...c,
+                orders: (mem?.orders && mem.orders.length > 0) ? mem.orders : (c.orders || []),
             });
         }
-    } else {
-         for (const customer of customers) {
-            if (customer.id === '0') continue;
-            if (customer.orders) {
-                const customerOrders = customer.orders.map(order => ({
-                    ...order,
-                    customerId: customer.id,
-                    customerName: customer.name
-                }));
-                allOrders.push(...customerOrders);
-            }
+    });
+
+    for (const customer of Array.from(customerMap.values())) {
+        if (customer.orders && customer.orders.length > 0) {
+            const customerOrders = customer.orders.map(order => ({
+                ...order,
+                customerId: customer.id,
+                customerName: customer.name
+            }));
+            allOrders.push(...customerOrders);
         }
     }
     
@@ -327,6 +352,13 @@ export async function getOrder(orderId: string): Promise<{ order: Order, custome
             const order = (customer.orders || []).find(o => o.id === orderId);
             if (order) {
                 return { order, customer };
+            }
+        }
+        for (const mem of memoryCustomers) {
+            if (mem.id === '0') continue;
+            const order = (mem.orders || []).find(o => o.id === orderId);
+            if (order) {
+                return { order, customer: mem };
             }
         }
     }

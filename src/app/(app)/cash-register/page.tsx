@@ -8,7 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { PlusCircle, DollarSign, ArrowUp, ArrowDown, Banknote, Search, FileText, Printer, LockKeyholeOpen, PiggyBank, Receipt, History, WalletCards, LogOut, HandCoins, HardHat } from "lucide-react";
+import { PlusCircle, DollarSign, ArrowUp, ArrowDown, Banknote, Search, FileText, Printer, LockKeyholeOpen, PiggyBank, Receipt, History, WalletCards, LogOut, HandCoins, HardHat, Coins, CheckCircle2, AlertTriangle, Eye, EyeOff, Scale, ShieldCheck } from "lucide-react";
 import type { Branch, PaymentMethod, PurchaseOrderWithSupplier, PosTerminal, CompanyInfo, Closure, Movement, InvoiceWithCustomerAndBalance, PosSettings, Settings, Customer, BulkPaymentResult, Supplier, BulkSupplierPaymentResult, ReservationWithDetails } from "@/lib/servicios";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -29,6 +29,7 @@ import { PrintablePaymentReceipt, type ReceiptData } from "@/components/printabl
 import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { cn } from "@/lib/utils";
 
 export default function PaginaCajero() {
     const { toast } = useToast();
@@ -65,6 +66,56 @@ export default function PaginaCajero() {
 
     const [dialogoCierreAbierto, setDialogoCierreAbierto] = useState(false);
     const [montoContado, setMontoContado] = useState('');
+    const [denominaciones, setDenominaciones] = useState<Record<string, number>>({
+        q200: 0,
+        q100: 0,
+        q50: 0,
+        q20: 0,
+        q10: 0,
+        q5: 0,
+        q1: 0,
+        q050: 0,
+        q025: 0,
+        q010: 0,
+    });
+    const [arqueoRevelado, setArqueoRevelado] = useState(false);
+
+    const totalDenominaciones = useMemo(() => {
+        return (
+            (denominaciones.q200 || 0) * 200 +
+            (denominaciones.q100 || 0) * 100 +
+            (denominaciones.q50 || 0) * 50 +
+            (denominaciones.q20 || 0) * 20 +
+            (denominaciones.q10 || 0) * 10 +
+            (denominaciones.q5 || 0) * 5 +
+            (denominaciones.q1 || 0) * 1 +
+            (denominaciones.q050 || 0) * 0.5 +
+            (denominaciones.q025 || 0) * 0.25 +
+            (denominaciones.q010 || 0) * 0.1
+        );
+    }, [denominaciones]);
+
+    const handleDenominacionChange = (key: string, val: string) => {
+        const count = parseInt(val, 10) || 0;
+        setDenominaciones(prev => {
+            const updated = { ...prev, [key]: Math.max(0, count) };
+            const nuevoTotal = (
+                (key === 'q200' ? count : (updated.q200 || 0)) * 200 +
+                (key === 'q100' ? count : (updated.q100 || 0)) * 100 +
+                (key === 'q50' ? count : (updated.q50 || 0)) * 50 +
+                (key === 'q20' ? count : (updated.q20 || 0)) * 20 +
+                (key === 'q10' ? count : (updated.q10 || 0)) * 10 +
+                (key === 'q5' ? count : (updated.q5 || 0)) * 5 +
+                (key === 'q1' ? count : (updated.q1 || 0)) * 1 +
+                (key === 'q050' ? count : (updated.q050 || 0)) * 0.5 +
+                (key === 'q025' ? count : (updated.q025 || 0)) * 0.25 +
+                (key === 'q010' ? count : (updated.q010 || 0)) * 0.1
+            );
+            setMontoContado(nuevoTotal.toFixed(2));
+            return updated;
+        });
+    };
+
     const [datosReporte, setDatosReporte] = useState<ReportData | null>(null);
     const [infoEmpresa, setInfoEmpresa] = useState<CompanyInfo | null>(null);
     const printableRef = useRef<HTMLDivElement>(null);
@@ -664,17 +715,15 @@ export default function PaginaCajero() {
             paymentsByMethod: pagosPorMetodo,
             movements: movimientosDelDia
         });
-        setMontoContado('');
+        setMontoContado('0.00');
+        setDenominaciones({ q200: 0, q100: 0, q50: 0, q20: 0, q10: 0, q5: 0, q1: 0, q050: 0, q025: 0, q010: 0 });
+        setArqueoRevelado(false);
         setDialogoCierreAbierto(true);
     };
 
     const confirmarImprimirCierre = async () => {
         if (!datosReporte) return;
-        const monto = parseFloat(montoContado);
-        if (isNaN(monto)) {
-            toast({ title: "Monto inválido", description: "Ingresa un número válido.", variant: "destructive" });
-            return;
-        }
+        const monto = parseFloat(montoContado) || 0;
 
         const reporteFinal: ReportData = {
             ...datosReporte,
@@ -683,8 +732,9 @@ export default function PaginaCajero() {
         };
         setDatosReporte(reporteFinal);
         
+        const closureId = Date.now().toString();
         await saveClosure({
-            id: Date.now().toString(),
+            id: closureId,
             date: reporteFinal.date,
             branchId: sucursalSeleccionada,
             terminalId: terminalSeleccionada,
@@ -692,6 +742,28 @@ export default function PaginaCajero() {
             countedBalance: reporteFinal.cashInBox,
             difference: reporteFinal.difference,
         });
+
+        // Registrar en sincronización diferida
+        fetch('/api/sync/queue', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                entityType: 'Closure',
+                action: 'UPSERT',
+                entityId: closureId,
+                payload: {
+                    id: closureId,
+                    date: reporteFinal.date,
+                    branchId: sucursalSeleccionada,
+                    terminalId: terminalSeleccionada,
+                    expectedBalance: reporteFinal.finalBalance,
+                    countedBalance: reporteFinal.cashInBox,
+                    difference: reporteFinal.difference,
+                    denominaciones,
+                },
+                originBranch: sucursalSeleccionada === '3' || sucursalSeleccionada === 'wh-sucursal-2' ? 'SUCURSAL-2' : 'MATRIZ',
+            }),
+        }).catch(() => {});
 
         setTimeout(() => {
             const input = printableRef.current;
@@ -1445,36 +1517,259 @@ export default function PaginaCajero() {
             </Dialog>
 
             <Dialog open={dialogoCierreAbierto} onOpenChange={setDialogoCierreAbierto}>
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>Cierre de Caja</DialogTitle>
-                        <DialogDescription>
-                            Verifica los totales del día e ingresa el monto contado en caja para generar el reporte.
+                <DialogContent className="sm:max-w-2xl max-h-[92vh] flex flex-col p-6">
+                    <DialogHeader className="pb-3 border-b shrink-0">
+                        <div className="flex items-center justify-between">
+                            <DialogTitle className="flex items-center gap-2 text-lg font-bold">
+                                <Scale className="h-5 w-5 text-primary" />
+                                {arqueoRevelado ? "Resultado del Cuadre de Caja" : "Arqueo Ciego de Caja (Conteo Físico)"}
+                            </DialogTitle>
+                            <Badge variant={arqueoRevelado ? "default" : "secondary"} className="text-xs">
+                                {arqueoRevelado ? "Auditoría Revelada" : "Modo Ciego Activo"}
+                            </Badge>
+                        </div>
+                        <DialogDescription className="text-xs">
+                            {arqueoRevelado 
+                                ? "Verificación de diferencias entre el efectivo físico contado y el saldo teórico registrado."
+                                : "Ingresa el conteo de billetes y monedas. El saldo del sistema permanece oculto para garantizar un cierre imparcial."}
                         </DialogDescription>
                     </DialogHeader>
+
                     {datosReporte && (
-                        <div className="grid gap-4 py-4">
-                            <div className="space-y-2">
-                                <div className="flex justify-between text-sm"><span className="text-muted-foreground">Saldo Esperado en Caja:</span> <span className="font-bold">Q{datosReporte.finalBalance.toFixed(2)}</span></div>
-                                <div className="flex justify-between text-sm"><span className="text-green-600">Ingresos del Día:</span> <span className="text-green-600">+ Q{totalesDialogoCierre.ingresos.toFixed(2)}</span></div>
-                                <div className="flex justify-between text-sm"><span className="text-red-600">Egresos del Día:</span> <span className="text-red-600">- Q{totalesDialogoCierre.egresos.toFixed(2)}</span></div>
-                            </div>
-                             <div className="grid grid-cols-4 items-center gap-4 pt-4">
-                                <Label htmlFor="montoContado" className="text-right">Monto Contado</Label>
-                                <Input
-                                    id="montoContado"
-                                    type="number"
-                                    value={montoContado}
-                                    onChange={(e) => setMontoContado(e.target.value)}
-                                    className="col-span-3"
-                                    placeholder="0.00"
-                                />
-                            </div>
+                        <div className="flex-grow overflow-y-auto py-3 space-y-4 pr-1">
+                            {!arqueoRevelado ? (
+                                /* PASO 1: CONTEO FÍSICO CIEGO POR DENOMINACIONES */
+                                <div className="space-y-4">
+                                    <div className="p-3 rounded-xl border border-primary/20 bg-primary/5 flex items-start gap-2.5">
+                                        <EyeOff className="h-4 w-4 text-primary shrink-0 mt-0.5" />
+                                        <div className="text-xs space-y-0.5">
+                                            <p className="font-semibold text-foreground">Protocolo de Auditoría Ciega</p>
+                                            <p className="text-muted-foreground">Cuenta el dinero físico en tu gaveta e ingresa la cantidad de piezas por billete/moneda. El sistema calculará el total automáticamente.</p>
+                                        </div>
+                                    </div>
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                        {/* Columna Billetes */}
+                                        <div className="p-3.5 rounded-xl border bg-card space-y-2.5">
+                                            <span className="text-xs font-bold text-foreground flex items-center gap-1.5 uppercase tracking-wider">
+                                                <Banknote className="h-3.5 w-3.5 text-primary" />
+                                                Billetes (Quetzales)
+                                            </span>
+                                            <div className="space-y-2">
+                                                {[
+                                                    { key: 'q200', label: 'Q200', val: 200 },
+                                                    { key: 'q100', label: 'Q100', val: 100 },
+                                                    { key: 'q50', label: 'Q50', val: 50 },
+                                                    { key: 'q20', label: 'Q20', val: 20 },
+                                                    { key: 'q10', label: 'Q10', val: 10 },
+                                                    { key: 'q5', label: 'Q5', val: 5 },
+                                                ].map((d) => {
+                                                    const subtotal = (denominaciones[d.key] || 0) * d.val;
+                                                    return (
+                                                        <div key={d.key} className="flex items-center justify-between gap-2 text-xs">
+                                                            <span className="font-mono font-bold w-12 text-foreground">{d.label}</span>
+                                                            <Input
+                                                                type="number"
+                                                                min="0"
+                                                                placeholder="0"
+                                                                value={denominaciones[d.key] || ''}
+                                                                onChange={(e) => handleDenominacionChange(d.key, e.target.value)}
+                                                                className="h-8 text-center text-xs font-mono w-20"
+                                                            />
+                                                            <span className="font-mono text-muted-foreground w-20 text-right">
+                                                                = Q{subtotal.toFixed(2)}
+                                                            </span>
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        </div>
+
+                                        {/* Columna Monedas & Totalizador */}
+                                        <div className="flex flex-col justify-between gap-4">
+                                            <div className="p-3.5 rounded-xl border bg-card space-y-2.5">
+                                                <span className="text-xs font-bold text-foreground flex items-center gap-1.5 uppercase tracking-wider">
+                                                    <Coins className="h-3.5 w-3.5 text-primary" />
+                                                    Monedas (Quetzales)
+                                                </span>
+                                                <div className="space-y-2">
+                                                    {[
+                                                        { key: 'q1', label: 'Q1.00', val: 1.0 },
+                                                        { key: 'q050', label: 'Q0.50', val: 0.5 },
+                                                        { key: 'q025', label: 'Q0.25', val: 0.25 },
+                                                        { key: 'q010', label: 'Q0.10', val: 0.1 },
+                                                    ].map((d) => {
+                                                        const subtotal = (denominaciones[d.key] || 0) * d.val;
+                                                        return (
+                                                            <div key={d.key} className="flex items-center justify-between gap-2 text-xs">
+                                                                <span className="font-mono font-bold w-12 text-foreground">{d.label}</span>
+                                                                <Input
+                                                                    type="number"
+                                                                    min="0"
+                                                                    placeholder="0"
+                                                                    value={denominaciones[d.key] || ''}
+                                                                    onChange={(e) => handleDenominacionChange(d.key, e.target.value)}
+                                                                    className="h-8 text-center text-xs font-mono w-20"
+                                                                />
+                                                                <span className="font-mono text-muted-foreground w-20 text-right">
+                                                                    = Q{subtotal.toFixed(2)}
+                                                                </span>
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+                                            </div>
+
+                                            {/* Tarjeta de Total Físico Contado */}
+                                            <div className="p-4 rounded-xl border bg-muted/40 text-center space-y-1">
+                                                <span className="text-xs text-muted-foreground uppercase font-semibold">Total Efectivo Contado</span>
+                                                <p className="text-2xl font-black font-mono text-foreground">
+                                                    Q{parseFloat(montoContado || '0').toFixed(2)}
+                                                </p>
+                                                <div className="flex items-center justify-center gap-1.5 text-[11px] text-muted-foreground pt-1">
+                                                    <Input
+                                                        type="number"
+                                                        placeholder="O ingresar total directo..."
+                                                        value={montoContado}
+                                                        onChange={(e) => setMontoContado(e.target.value)}
+                                                        className="h-7 text-xs font-mono max-w-[170px] text-center"
+                                                    />
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            ) : (
+                                /* PASO 2: RESULTADO DE LA AUDITORÍA (REVELADO) */
+                                <div className="space-y-4">
+                                    {(() => {
+                                        const contado = parseFloat(montoContado) || 0;
+                                        const esperado = datosReporte.finalBalance;
+                                        const diff = contado - esperado;
+                                        const esCuadrada = Math.abs(diff) < 0.01;
+                                        const esSobrante = diff > 0.01;
+                                        const esFaltante = diff < -0.01;
+
+                                        return (
+                                            <div className={cn(
+                                                "p-4 rounded-2xl border text-center space-y-2",
+                                                esCuadrada && "border-emerald-500/40 bg-emerald-500/10",
+                                                esSobrante && "border-blue-500/40 bg-blue-500/10",
+                                                esFaltante && "border-red-500/40 bg-red-500/10"
+                                            )}>
+                                                <div className="flex items-center justify-center gap-2">
+                                                    {esCuadrada && <CheckCircle2 className="h-6 w-6 text-emerald-600" />}
+                                                    {esSobrante && <ArrowUp className="h-6 w-6 text-blue-600" />}
+                                                    {esFaltante && <AlertTriangle className="h-6 w-6 text-red-600" />}
+                                                    <h3 className={cn(
+                                                        "text-lg font-black",
+                                                        esCuadrada && "text-emerald-700 dark:text-emerald-400",
+                                                        esSobrante && "text-blue-700 dark:text-blue-400",
+                                                        esFaltante && "text-red-700 dark:text-red-400"
+                                                    )}>
+                                                        {esCuadrada ? "¡CAJA CUADRADA EXACTA!" : esSobrante ? `SOBRANTE DE CAJA: +Q${diff.toFixed(2)}` : `FALTANTE DE CAJA: -Q${Math.abs(diff).toFixed(2)}`}
+                                                    </h3>
+                                                </div>
+
+                                                <div className="grid grid-cols-3 gap-3 pt-2 text-center">
+                                                    <div className="p-2.5 rounded-xl bg-background border">
+                                                        <span className="text-[10px] text-muted-foreground uppercase font-semibold">Físico Contado</span>
+                                                        <p className="text-base font-bold font-mono text-foreground">Q{contado.toFixed(2)}</p>
+                                                    </div>
+                                                    <div className="p-2.5 rounded-xl bg-background border">
+                                                        <span className="text-[10px] text-muted-foreground uppercase font-semibold">Esperado en Sistema</span>
+                                                        <p className="text-base font-bold font-mono text-foreground">Q{esperado.toFixed(2)}</p>
+                                                    </div>
+                                                    <div className="p-2.5 rounded-xl bg-background border">
+                                                        <span className="text-[10px] text-muted-foreground uppercase font-semibold">Diferencia Neta</span>
+                                                        <p className={cn(
+                                                            "text-base font-bold font-mono",
+                                                            esCuadrada ? "text-emerald-600" : esSobrante ? "text-blue-600" : "text-red-600"
+                                                        )}>
+                                                            {diff >= 0 ? `+Q${diff.toFixed(2)}` : `-Q${Math.abs(diff).toFixed(2)}`}
+                                                        </p>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        );
+                                    })()}
+
+                                    {/* Desglose de Movimientos del Turno */}
+                                    <div className="p-3.5 rounded-xl border bg-muted/20 space-y-2 text-xs">
+                                        <span className="font-semibold uppercase tracking-wider text-muted-foreground text-[11px] block">
+                                            Desglose Operativo del Turno
+                                        </span>
+                                        <div className="grid grid-cols-2 gap-3">
+                                            <div className="space-y-1.5">
+                                                <div className="flex justify-between">
+                                                    <span className="text-muted-foreground">Fondo Inicial:</span>
+                                                    <span className="font-mono font-medium">Q{datosReporte.initialBalance.toFixed(2)}</span>
+                                                </div>
+                                                <div className="flex justify-between">
+                                                    <span className="text-emerald-600">Ventas en Efectivo:</span>
+                                                    <span className="font-mono font-medium text-emerald-600">+Q{datosReporte.totalSales.toFixed(2)}</span>
+                                                </div>
+                                                <div className="flex justify-between">
+                                                    <span className="text-emerald-600">Cobros / Abonos:</span>
+                                                    <span className="font-mono font-medium text-emerald-600">+Q{datosReporte.totalCollections.toFixed(2)}</span>
+                                                </div>
+                                            </div>
+                                            <div className="space-y-1.5">
+                                                <div className="flex justify-between">
+                                                    <span className="text-rose-600">Gastos / Compras:</span>
+                                                    <span className="font-mono font-medium text-rose-600">-Q{datosReporte.totalSupplierPayments.toFixed(2)}</span>
+                                                </div>
+                                                <div className="flex justify-between">
+                                                    <span className="text-rose-600">Salidas Manuales:</span>
+                                                    <span className="font-mono font-medium text-rose-600">-Q{datosReporte.totalManualExpenses.toFixed(2)}</span>
+                                                </div>
+                                                <div className="flex justify-between font-bold border-t pt-1">
+                                                    <span>Saldo Final Teórico:</span>
+                                                    <span className="font-mono">Q{datosReporte.finalBalance.toFixed(2)}</span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
                         </div>
                     )}
-                    <DialogFooter>
-                        <Button variant="secondary" onClick={() => setDialogoCierreAbierto(false)}>Cancelar</Button>
-                        <Button onClick={confirmarImprimirCierre}>Confirmar e Imprimir</Button>
+
+                    <DialogFooter className="pt-3 border-t shrink-0 flex items-center justify-between sm:justify-between w-full">
+                        <Button variant="secondary" size="sm" onClick={() => setDialogoCierreAbierto(false)}>
+                            Cancelar
+                        </Button>
+
+                        {!arqueoRevelado ? (
+                            <Button 
+                                type="button" 
+                                size="sm" 
+                                className="gap-2 font-semibold bg-primary"
+                                onClick={() => setArqueoRevelado(true)}
+                                disabled={parseFloat(montoContado || '0') <= 0}
+                            >
+                                <Scale className="h-4 w-4" />
+                                Comparar y Auditar Caja
+                            </Button>
+                        ) : (
+                            <div className="flex items-center gap-2">
+                                <Button 
+                                    variant="outline" 
+                                    size="sm" 
+                                    onClick={() => setArqueoRevelado(false)}
+                                >
+                                    Modificar Conteo
+                                </Button>
+                                <Button 
+                                    size="sm" 
+                                    className="gap-2 font-semibold"
+                                    onClick={confirmarImprimirCierre}
+                                >
+                                    <Printer className="h-4 w-4" />
+                                    Confirmar e Imprimir Reporte Z
+                                </Button>
+                            </div>
+                        )}
                     </DialogFooter>
                 </DialogContent>
             </Dialog>

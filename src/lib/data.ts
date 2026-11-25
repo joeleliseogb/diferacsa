@@ -58,6 +58,9 @@ export interface Order {
   total: string;
   status: 'En Preparación' | 'Listo para Entrega' | 'En Ruta' | 'Entregado' | 'Cancelado' | 'Facturado' | 'Parcialmente Entregado';
   invoiceId?: string;
+  customerId?: string;
+  customerName?: string;
+  branchId?: string;
   products: OrderProduct[];
   deliveryAddress?: Address;
   notes?: string;
@@ -300,6 +303,17 @@ export const initialCustomers: Customer[] = [
               { sku: 'SKU002', name: 'Destornillador Phillips #2', qty: 5, price: 45.00, qtyDelivered: 5 },
           ]
         },
+        {
+          id: 'PED-004',
+          date: '2024-07-27',
+          status: 'Listo para Entrega',
+          total: 'Q3,125.00',
+          products: [
+              { sku: 'CEM-01', name: 'Bolsa de Cemento UGC', qty: 50, price: 62.50, qtyDelivered: 0 },
+              { sku: 'ACR-01', name: 'Varilla de Hierro 1/2 pulg', qty: 25, price: 39.00, qtyDelivered: 0 },
+          ],
+          deliveryAddress: { id: 8, street: "Calle Principal Lote 4, Sector 2", city: "Sujchay", isPrimary: true },
+        },
       ],
       quotes: [
         {
@@ -373,7 +387,18 @@ export const initialCustomers: Customer[] = [
         { id: 6, street: "Oficina 404, Edificio Empresarial", city: "Guatemala", isPrimary: false },
       ],
       purchaseHistory: [],
-      orders: [],
+      orders: [
+        {
+          id: 'PED-005',
+          date: '2024-07-27',
+          status: 'Listo para Entrega',
+          total: 'Q250.00',
+          products: [
+            { sku: 'SKU001', name: 'Martillo de Carpintero Profesional', qty: 2, price: 125.00, qtyDelivered: 0 },
+          ],
+          deliveryAddress: { id: 5, street: "Residenciales El Roble, Apto 3B", city: "Santa Catarina Pinula", isPrimary: true },
+        }
+      ],
       quotes: [
          {
           id: 'PRE-003',
