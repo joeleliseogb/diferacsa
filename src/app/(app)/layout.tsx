@@ -208,7 +208,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                         <Calculator className="h-4 w-4" />
                       </Button>
                     </DialogTrigger>
-                    <DialogContent className="sm:max-w-sm p-0 border-0 bg-transparent shadow-none">
+                    <DialogContent className="sm:max-w-sm p-0 border border-border bg-card shadow-2xl rounded-2xl overflow-hidden">
                       <AdvancedCalculator />
                     </DialogContent>
                   </Dialog>

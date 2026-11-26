@@ -77,7 +77,9 @@ export type Driver = {
 export type PosSettings = {
   parkedSalesMode: 'individual' | 'shared';
   allowTerminalCharging: boolean;
+  allowPendingInvoices: boolean;
   allowIndividualItemPriceTierChange: boolean;
+  checkoutWorkflow: 'ask' | 'direct_cash' | 'direct_pending';
 };
 
 export interface Settings {
@@ -201,7 +203,9 @@ const initialSettings: Settings = {
   posSettings: {
     parkedSalesMode: 'shared',
     allowTerminalCharging: true,
+    allowPendingInvoices: true,
     allowIndividualItemPriceTierChange: true,
+    checkoutWorkflow: 'ask',
   },
   cashRegisterWorkflow: 'flexible',
   permissionsByRole: initialPermissions,
@@ -234,6 +238,12 @@ function sanitizeSettings(settings: Settings): Settings {
   if (settings.posSettings) {
     if (settings.posSettings.allowIndividualItemPriceTierChange === undefined) {
       settings.posSettings.allowIndividualItemPriceTierChange = true;
+    }
+    if (settings.posSettings.allowPendingInvoices === undefined) {
+      settings.posSettings.allowPendingInvoices = true;
+    }
+    if (settings.posSettings.checkoutWorkflow === undefined) {
+      settings.posSettings.checkoutWorkflow = 'ask';
     }
   } else {
     settings.posSettings = JSON.parse(JSON.stringify(initialSettings.posSettings));

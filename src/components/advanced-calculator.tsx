@@ -334,23 +334,23 @@ interface AdvancedCalculatorProps {
  */
 export const AdvancedCalculator = ({ initialValue, onResult }: AdvancedCalculatorProps) => {
   return (
-    <div className="w-full max-w-sm mx-auto">
-      <DialogHeader>
+    <div className="w-full max-w-sm mx-auto bg-card text-card-foreground border border-border shadow-2xl rounded-2xl p-3 sm:p-4 overflow-hidden">
+      <DialogHeader className="pb-1">
         <DialogTitle className="sr-only">Calculadora Avanzada</DialogTitle>
       </DialogHeader>
       <Tabs defaultValue="calculator" className="w-full">
-        <TabsList className="grid w-full grid-cols-3">
-          <TabsTrigger value="calculator">Calculadora</TabsTrigger>
-          <TabsTrigger value="converter">Convertidor</TabsTrigger>
-          <TabsTrigger value="date">Fechas</TabsTrigger>
+        <TabsList className="grid w-full grid-cols-3 bg-muted p-1 rounded-xl border border-border/50">
+          <TabsTrigger value="calculator" className="rounded-lg text-xs font-semibold data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs">Calculadora</TabsTrigger>
+          <TabsTrigger value="converter" className="rounded-lg text-xs font-semibold data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs">Convertidor</TabsTrigger>
+          <TabsTrigger value="date" className="rounded-lg text-xs font-semibold data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs">Fechas</TabsTrigger>
         </TabsList>
-        <TabsContent value="calculator">
+        <TabsContent value="calculator" className="mt-2">
             <StandardCalculator initialValue={initialValue} onResult={onResult} />
         </TabsContent>
-        <TabsContent value="converter">
+        <TabsContent value="converter" className="mt-2">
             <UnitConverter />
         </TabsContent>
-        <TabsContent value="date">
+        <TabsContent value="date" className="mt-2">
             <DateCalculator />
         </TabsContent>
       </Tabs>

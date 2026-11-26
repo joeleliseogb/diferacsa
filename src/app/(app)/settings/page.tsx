@@ -521,22 +521,6 @@ export default function SettingsPage() {
                   </div>
               </RadioGroup>
             </div>
-            <div className='border-t pt-6'>
-                <Label>Cobros en Terminal</Label>
-                 <div className="flex items-center space-x-3 mt-2">
-                    <Switch 
-                        id="terminal-charging" 
-                        checked={settings.posSettings.allowTerminalCharging} 
-                        onCheckedChange={(checked) => handleSettingsChange('posSettings', {...settings.posSettings, allowTerminalCharging: checked})}
-                    />
-                    <Label htmlFor="terminal-charging" className="font-normal flex flex-col">
-                        <span>Habilitar cobro en terminal</span>
-                        <span className="text-xs text-muted-foreground">
-                            Permite registrar cobros en efectivo directamente desde el TPV, sin pasar por el módulo de Caja.
-                        </span>
-                    </Label>
-                </div>
-            </div>
           </CardContent>
            <CardFooter className="border-t px-6 py-4">
             <Button onClick={handleSaveAllSettings}>Guardar Cambios</Button>
@@ -599,6 +583,120 @@ export default function SettingsPage() {
                     allowIndividualItemPriceTierChange: checked
                   })}
                 />
+              </div>
+            </div>
+
+            {/* Modalidad de Finalización de Venta (Definida por el Administrador) */}
+            <div className="border-t pt-5 space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <Label className="text-sm font-semibold flex items-center gap-2">
+                    <Banknote className="h-4 w-4 text-primary" />
+                    Modalidad de Finalización de Venta (Checkout)
+                  </Label>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Define cómo el vendedor/cajero procesará y concluirá las ventas desde el carrito del TPV.
+                  </p>
+                </div>
+                {!isAdmin && (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-amber-700 bg-amber-500/10 dark:text-amber-300 dark:bg-amber-500/20 px-2 py-0.5 rounded-full">
+                    <Lock className="h-2.5 w-2.5" /> Solo Administrador
+                  </span>
+                )}
+              </div>
+
+              <RadioGroup
+                value={settings.posSettings.checkoutWorkflow || 'ask'}
+                disabled={!isAdmin}
+                onValueChange={(val) =>
+                  handleSettingsChange('posSettings', {
+                    ...settings.posSettings,
+                    checkoutWorkflow: val as 'ask' | 'direct_cash' | 'direct_pending',
+                  })
+                }
+                className="grid gap-2.5 pt-1"
+              >
+                <div className="flex items-start space-x-3 p-2.5 rounded-lg border hover:bg-muted/30 transition-colors">
+                  <RadioGroupItem value="ask" id="workflow-ask" className="mt-1" />
+                  <Label htmlFor="workflow-ask" className="font-normal cursor-pointer space-y-0.5">
+                    <p className="font-semibold text-sm">Preguntar al cajero (Modal de opciones)</p>
+                    <p className="text-xs text-muted-foreground">
+                      Al pulsar "Guardar Venta", se abre la ventana para que el cajero elija entre cobrar en efectivo o generar factura pendiente.
+                    </p>
+                  </Label>
+                </div>
+
+                <div className="flex items-start space-x-3 p-2.5 rounded-lg border hover:bg-muted/30 transition-colors">
+                  <RadioGroupItem value="direct_cash" id="workflow-cash" className="mt-1" />
+                  <Label htmlFor="workflow-cash" className="font-normal cursor-pointer space-y-0.5">
+                    <p className="font-semibold text-sm">Cobro Directo en Terminal (Efectivo Inmediato)</p>
+                    <p className="text-xs text-muted-foreground">
+                      El botón principal cobra de inmediato la venta en efectivo, descuenta inventario e imprime el ticket sin mostrar modal intermedio.
+                    </p>
+                  </Label>
+                </div>
+
+                <div className="flex items-start space-x-3 p-2.5 rounded-lg border hover:bg-muted/30 transition-colors">
+                  <RadioGroupItem value="direct_pending" id="workflow-pending" className="mt-1" />
+                  <Label htmlFor="workflow-pending" className="font-normal cursor-pointer space-y-0.5">
+                    <p className="font-semibold text-sm">Generar Factura Pendiente Directa (Caja Central)</p>
+                    <p className="text-xs text-muted-foreground">
+                      Ideal para mostrador con caja separada. El botón envía directamente la factura a caja central para cobro posterior.
+                    </p>
+                  </Label>
+                </div>
+              </RadioGroup>
+
+              {/* Toggles de opciones permitidas en el modal */}
+              <div className="pt-2 space-y-3">
+                <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Opciones de cobro habilitadas en mostrador
+                </Label>
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <div className="flex items-center justify-between p-2.5 rounded-lg border bg-muted/20">
+                    <div className="space-y-0.5 pr-2">
+                      <Label htmlFor="toggle-terminal-cash" className="text-xs font-medium cursor-pointer">
+                        Habilitar Cobro en Terminal (Efectivo)
+                      </Label>
+                      <p className="text-[11px] text-muted-foreground">
+                        Permite cobrar y dar ingreso en caja desde el TPV.
+                      </p>
+                    </div>
+                    <Switch
+                      id="toggle-terminal-cash"
+                      checked={Boolean(settings.posSettings.allowTerminalCharging ?? true)}
+                      disabled={!isAdmin}
+                      onCheckedChange={(checked) =>
+                        handleSettingsChange('posSettings', {
+                          ...settings.posSettings,
+                          allowTerminalCharging: checked,
+                        })
+                      }
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between p-2.5 rounded-lg border bg-muted/20">
+                    <div className="space-y-0.5 pr-2">
+                      <Label htmlFor="toggle-pending-invoices" className="text-xs font-medium cursor-pointer">
+                        Habilitar Facturas Pendientes
+                      </Label>
+                      <p className="text-[11px] text-muted-foreground">
+                        Permite emitir facturas para cobro diferido en ventanilla.
+                      </p>
+                    </div>
+                    <Switch
+                      id="toggle-pending-invoices"
+                      checked={Boolean(settings.posSettings.allowPendingInvoices ?? true)}
+                      disabled={!isAdmin}
+                      onCheckedChange={(checked) =>
+                        handleSettingsChange('posSettings', {
+                          ...settings.posSettings,
+                          allowPendingInvoices: checked,
+                        })
+                      }
+                    />
+                  </div>
+                </div>
               </div>
             </div>
           </CardContent>

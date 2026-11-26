@@ -11,7 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Calculator, Users, Trash2, Save, PackagePlus, FilePlus, UserPlus, Wallet, Pencil, Check, ChevronsUpDown, History, Printer, HardHat, Info, Image as ImageIcon, LayoutGrid, List, FolderClock, Tag, CreditCard, Home, MapPin, Truck, Banknote, Building, Warehouse, HelpCircle, Terminal, ClipboardCheck, Loader2, ShoppingCart, Package, Flame, Copy, Store, Boxes, Search, Filter, FileText, Barcode, ShieldCheck, Hash, Bookmark, Clock, Lock, ShieldAlert, ArrowRight, Shuffle, Eye, EyeOff, Scale, Cloud, Sparkles, Zap } from "lucide-react";
+import { Calculator, Users, Trash2, Save, PackagePlus, FilePlus, UserPlus, Wallet, Pencil, Check, ChevronsUpDown, History, Printer, HardHat, Info, Image as ImageIcon, LayoutGrid, List, FolderClock, Tag, CreditCard, Home, MapPin, Truck, Banknote, Building, Warehouse, HelpCircle, Terminal, ClipboardCheck, Loader2, ShoppingCart, Package, Flame, Copy, Store, Boxes, Search, Filter, FileText, Barcode, ShieldCheck, Hash, Bookmark, Clock, Lock, ShieldAlert, ArrowRight, Shuffle, Eye, EyeOff, Scale, Cloud, Sparkles, Zap, MoreVertical, ChevronDown } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import type { Customer, Order, Quote, Purchase, OrderProduct, QuoteProduct, Address, PaymentMethod, PriceTier, PurchaseProduct, ProductFamily, Tax, Reservation } from "@/lib/servicios";
@@ -1551,23 +1551,6 @@ function TPVContent() {
                         </div>
                     </div>
                  </div>
-
-                 {/* Indicador de orden del catálogo */}
-                 <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] pt-2 text-muted-foreground">
-                   {!searchTerm.trim() ? (
-                     <span className="inline-flex items-center gap-1.5 font-semibold text-amber-700 dark:text-amber-300 bg-amber-500/10 px-2.5 py-0.5 rounded-full text-[10.5px]">
-                       <Flame className="h-3 w-3 text-amber-600 dark:text-amber-400" />
-                       1º En existencia • 2º Otras sucursales • 3º Más vendidos agotados
-                     </span>
-                   ) : (
-                     <span className="inline-flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-200 bg-muted/80 px-2.5 py-0.5 rounded-full text-[10.5px]">
-                       Resultados: 1º En bodega • 2º Otras sucursales • 3º Sin stock
-                     </span>
-                   )}
-                   <span className="font-mono text-[10.5px] text-muted-foreground/80">
-                     {filteredProducts.length} artículo{filteredProducts.length === 1 ? '' : 's'}
-                   </span>
-                 </div>
               </div>
               {productViewMode === 'grid' ? (
                 <ScrollArea className="flex-grow">
@@ -2166,47 +2149,111 @@ function TPVContent() {
                     <span className="font-mono">Q{cartTotal.toFixed(2)}</span>
                  </div>
                  <div className="w-full flex flex-col gap-2 pt-1">
+                    {/* Boton principal de cobro/finalizacion segun configuracion del administrador */}
+                    {posSettings?.checkoutWorkflow === 'direct_cash' ? (
+                      <div className="flex gap-1.5 w-full">
+                        <Button 
+                          onClick={handleCashSale} 
+                          className="flex-1 h-10 font-bold text-sm shadow-sm bg-emerald-600 hover:bg-emerald-700 text-white"
+                        >
+                          <Banknote className="mr-2 h-4 w-4" />
+                          Cobrar en Efectivo (Q{cartTotal.toFixed(2)})
+                        </Button>
+                        <Button 
+                          variant="outline" 
+                          size="icon" 
+                          className="h-10 w-10 shrink-0" 
+                          onClick={() => setIsFinishSaleDialogOpen(true)} 
+                          title="Mas opciones de finalizacion"
+                        >
+                          <MoreVertical className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    ) : posSettings?.checkoutWorkflow === 'direct_pending' ? (
+                      <div className="flex gap-1.5 w-full">
+                        <Button 
+                          onClick={() => handleSaveSale('pending')} 
+                          className="flex-1 h-10 font-bold text-sm shadow-sm bg-sky-600 hover:bg-sky-700 text-white"
+                        >
+                          <Clock className="mr-2 h-4 w-4" />
+                          Enviar a Caja Central (Q{cartTotal.toFixed(2)})
+                        </Button>
+                        <Button 
+                          variant="outline" 
+                          size="icon" 
+                          className="h-10 w-10 shrink-0" 
+                          onClick={() => setIsFinishSaleDialogOpen(true)} 
+                          title="Mas opciones de finalizacion"
+                        >
+                          <MoreVertical className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    ) : (
+                      <Button 
+                        onClick={() => setIsFinishSaleDialogOpen(true)} 
+                        className="w-full h-10 font-bold text-sm shadow-sm"
+                      >
+                        <Wallet className="mr-2 h-4 w-4" />
+                        Finalizar Venta
+                      </Button>
+                    )}
+
+                    {/* Dialogo modal de finalizacion de venta con opciones habilitadas por el Administrador */}
                     <Dialog open={isFinishSaleDialogOpen} onOpenChange={setIsFinishSaleDialogOpen}>
-                        <DialogTrigger asChild>
-                            <Button className="w-full h-10 font-bold text-sm shadow-sm">
-                                <Wallet className="mr-2 h-4 w-4"/>Guardar Venta
-                            </Button>
-                        </DialogTrigger>
-                        <DialogContent>
+                        <DialogContent className="border border-border bg-card shadow-2xl rounded-2xl">
                             <DialogHeader>
                                 <DialogTitle>Finalizar Venta</DialogTitle>
-                                <DialogDescription>Elige cómo procesar esta venta.</DialogDescription>
+                                <DialogDescription>Elige como procesar esta venta.</DialogDescription>
                             </DialogHeader>
-                            <div className="space-y-4 py-4">
-                                {settings?.posSettings.allowTerminalCharging && (
-                                    <Button onClick={handleCashSale} className="w-full justify-start h-auto py-3" variant="outline">
+                            <div className="space-y-3 py-3">
+                                {posSettings?.allowTerminalCharging !== false && (
+                                    <Button onClick={handleCashSale} className="w-full justify-start h-auto py-3 text-left" variant="outline">
                                         <div>
-                                            <p className="font-semibold flex items-center gap-2"><Banknote />Cobrar en Terminal (Efectivo)</p>
-                                            <p className="text-xs text-muted-foreground text-left">Registra el pago y marca la factura como pagada.</p>
+                                            <p className="font-semibold flex items-center gap-2 text-foreground">
+                                              <Banknote className="h-4 w-4 text-emerald-600" />
+                                              Cobrar en Terminal (Efectivo)
+                                            </p>
+                                            <p className="text-xs text-muted-foreground">Registra el pago y marca la factura como pagada.</p>
                                         </div>
                                     </Button>
                                 )}
-                                <Button onClick={() => handleSaveSale('pending')} className="w-full justify-start h-auto py-3" variant="outline">
-                                    <div>
-                                        <p className="font-semibold">Generar Factura Pendiente</p>
-                                        <p className="text-xs text-muted-foreground text-left">La factura se enviará a caja para su cobro posterior.</p>
-                                    </div>
-                                </Button>
+                                {posSettings?.allowPendingInvoices !== false && (
+                                    <Button onClick={() => handleSaveSale('pending')} className="w-full justify-start h-auto py-3 text-left" variant="outline">
+                                        <div>
+                                            <p className="font-semibold flex items-center gap-2 text-foreground">
+                                              <Clock className="h-4 w-4 text-sky-600" />
+                                              Generar Factura Pendiente
+                                            </p>
+                                            <p className="text-xs text-muted-foreground">La factura se enviara a caja para su cobro posterior.</p>
+                                        </div>
+                                    </Button>
+                                )}
                                 {hasCredit && (
                                     <>
-                                        <Button onClick={() => handleSaveSale('credit')} className="w-full justify-start h-auto py-3" variant="outline">
+                                        <Button onClick={() => handleSaveSale('credit')} className="w-full justify-start h-auto py-3 text-left" variant="outline">
                                             <div>
-                                                <p className="font-semibold flex items-center gap-2"><CreditCard />Venta al Crédito</p>
-                                                <p className="text-xs text-muted-foreground text-left">Afecta el saldo disponible del cliente.</p>
+                                                <p className="font-semibold flex items-center gap-2 text-foreground">
+                                                  <CreditCard className="h-4 w-4 text-amber-600" />
+                                                  Venta al Credito
+                                                </p>
+                                                <p className="text-xs text-muted-foreground">Afecta el saldo disponible del cliente.</p>
                                             </div>
                                         </Button>
-                                        <Button onClick={() => handleSaveSale('delivery_payment')} className="w-full justify-start h-auto py-3" variant="outline">
+                                        <Button onClick={() => handleSaveSale('delivery_payment')} className="w-full justify-start h-auto py-3 text-left" variant="outline">
                                              <div>
-                                                <p className="font-semibold flex items-center gap-2"><Truck />Pago en Obra</p>
-                                                <p className="text-xs text-muted-foreground text-left">Registra la venta como pendiente y crea un pedido para logística.</p>
-                                            </div>
+                                                <p className="font-semibold flex items-center gap-2 text-foreground">
+                                                  <Truck className="h-4 w-4 text-blue-600" />
+                                                  Pago en Obra
+                                                </p>
+                                                <p className="text-xs text-muted-foreground">Registra la venta como pendiente y crea un pedido para logistica.</p>
+                                             </div>
                                         </Button>
                                     </>
+                                )}
+                                {posSettings?.allowTerminalCharging === false && posSettings?.allowPendingInvoices === false && !hasCredit && (
+                                    <div className="p-3 bg-muted rounded-lg text-sm text-muted-foreground text-center">
+                                      No hay metodos de cobro habilitados por el administrador para esta terminal.
+                                    </div>
                                 )}
                             </div>
                         </DialogContent>
@@ -2615,7 +2662,7 @@ function TPVContent() {
       </Dialog>
       
       <Dialog open={isCalculatorOpen} onOpenChange={setIsCalculatorOpen}>
-        <DialogContent className="sm:max-w-sm p-0 border-0 bg-transparent shadow-none">
+        <DialogContent className="sm:max-w-sm p-0 border border-border bg-card shadow-2xl rounded-2xl overflow-hidden">
           <DialogHeader>
             <DialogTitle className="sr-only">Calculadora Avanzada</DialogTitle>
           </DialogHeader>
