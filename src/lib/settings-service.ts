@@ -123,39 +123,54 @@ const initialPermissions: Record<UserRole, Permission[]> = {
     'Admin': [...allPermissions],
     'Gerente General': [...allPermissions],
     'Gerente de Ventas': [
-        'ver-dashboard', 'ver-reportes', 'usar-asistente-ia', 'acceder-tpv', 'crear-apartados-encargos', 'ver-clientes', 'crear-clientes', 'editar-clientes',
+        'ver-dashboard', 'ver-reportes', 'usar-asistente-ia',
+        'acceder-tpv', 'crear-apartados-encargos', 'cambiar-tarifa-individual-tpv', 'autorizar-venta-sin-stock', 'ajustar-stock-tpv', 'solicitar-traslado-tpv', 'cobro-directo-tpv',
+        'ver-clientes', 'crear-clientes', 'editar-clientes',
         'ver-pedidos', 'crear-pedidos', 'editar-pedidos', 'ver-presupuestos', 'crear-presupuestos', 'editar-presupuestos',
-        'ver-entregas', 'crear-entregas', 'editar-entregas', 'acceder-caja'
+        'ver-entregas', 'crear-entregas', 'editar-entregas', 'emitir-manifiesto-despacho',
+        'acceder-caja', 'cobrar-facturas-pendientes', 'abonar-cuenta-cliente', 'certificar-facturas',
+        'configurar-terminal-local',
     ],
     'Gerente de Compras': [
         'ver-dashboard', 'ver-reportes', 'ver-compras', 'crear-compras', 'editar-compras', 'ver-inventario',
-        'ver-proveedores', 'crear-proveedores', 'editar-proveedores'
+        'ver-proveedores', 'crear-proveedores', 'editar-proveedores',
+        'configurar-terminal-local',
     ],
     'Gerente de Almacen': [
-        'ver-dashboard', 'ver-inventario', 'editar-productos', 'realizar-traslados', 'ver-entregas', 'crear-entregas', 'editar-entregas',
-        'acceder-taller', 'crear-reparaciones', 'editar-reparaciones'
+        'ver-dashboard', 'ver-inventario', 'crear-productos', 'editar-productos', 'realizar-traslados', 'ajustar-stock-tpv',
+        'ver-entregas', 'crear-entregas', 'editar-entregas', 'emitir-manifiesto-despacho',
+        'acceder-taller', 'crear-reparaciones', 'editar-reparaciones',
+        'configurar-terminal-local',
     ],
     'Jefe de Bodega': [
-        'ver-inventario', 'realizar-traslados', 'ver-entregas', 'crear-entregas', 'acceder-taller', 'crear-reparaciones', 'editar-reparaciones'
+        'ver-inventario', 'editar-productos', 'realizar-traslados', 'ajustar-stock-tpv',
+        'ver-entregas', 'crear-entregas', 'editar-entregas', 'emitir-manifiesto-despacho',
+        'acceder-taller', 'crear-reparaciones', 'editar-reparaciones',
+        'configurar-terminal-local',
     ],
     'Vendedor': [
-        'acceder-tpv', 'crear-apartados-encargos', 'ver-clientes', 'crear-clientes', 'editar-clientes', 'ver-pedidos', 'crear-pedidos',
-        'ver-presupuestos', 'crear-presupuestos', 'editar-presupuestos', 'acceder-taller', 'crear-reparaciones'
+        'acceder-tpv', 'crear-apartados-encargos', 'solicitar-traslado-tpv',
+        'ver-clientes', 'crear-clientes', 'editar-clientes',
+        'ver-pedidos', 'crear-pedidos', 'ver-presupuestos', 'crear-presupuestos', 'editar-presupuestos',
+        'acceder-taller', 'crear-reparaciones',
+        'configurar-terminal-local',
     ],
     'Bodeguero': [
-        'ver-inventario', 'realizar-traslados'
+        'ver-inventario', 'realizar-traslados', 'configurar-terminal-local',
     ],
     'Digitador de Compras': [
-        'ver-compras', 'crear-compras', 'ver-proveedores', 'crear-proveedores'
+        'ver-compras', 'crear-compras', 'ver-proveedores', 'crear-proveedores', 'configurar-terminal-local',
     ],
     'Cajero': [
-        'acceder-caja'
+        'acceder-caja', 'cobrar-facturas-pendientes', 'abonar-cuenta-cliente', 'certificar-facturas', 'cierre-caja',
+        'ver-clientes', 'acceder-facturacion', 'configurar-terminal-local',
     ],
     'Contable': [
-        'ver-dashboard', 'ver-reportes', 'acceder-caja', 'acceder-facturacion', 'ver-compras', 'ver-proveedores'
+        'ver-dashboard', 'ver-reportes', 'acceder-caja', 'cobrar-facturas-pendientes', 'abonar-cuenta-cliente', 'certificar-facturas', 'cierre-caja',
+        'acceder-facturacion', 'anular-facturas', 'ver-compras', 'ver-proveedores', 'ver-clientes', 'configurar-terminal-local',
     ],
     'Rutero': [
-        'ver-entregas', 'editar-entregas'
+        'ver-entregas', 'editar-entregas', 'emitir-manifiesto-despacho', 'configurar-terminal-local',
     ]
 };
 
@@ -310,6 +325,37 @@ function sanitizeSettings(settings: Settings): Settings {
     if (!settings.stockSettings.defaultTransferLeadTimeDays) settings.stockSettings.defaultTransferLeadTimeDays = 1;
   } else {
     settings.stockSettings = JSON.parse(JSON.stringify(initialSettings.stockSettings));
+  }
+
+  // Sincronización automática de permisos por rol para nuevos módulos
+  if (settings.permissionsByRole) {
+    settings.permissionsByRole['Admin'] = [...allPermissions];
+    settings.permissionsByRole['Gerente General'] = [...allPermissions];
+
+    if (settings.permissionsByRole['Cajero']) {
+      const cajeroPerms = new Set(settings.permissionsByRole['Cajero']);
+      cajeroPerms.add('cobrar-facturas-pendientes');
+      cajeroPerms.add('abonar-cuenta-cliente');
+      cajeroPerms.add('certificar-facturas');
+      cajeroPerms.add('cierre-caja');
+      cajeroPerms.add('ver-clientes');
+      cajeroPerms.add('configurar-terminal-local');
+      settings.permissionsByRole['Cajero'] = Array.from(cajeroPerms);
+    }
+    if (settings.permissionsByRole['Vendedor']) {
+      const vendedorPerms = new Set(settings.permissionsByRole['Vendedor']);
+      vendedorPerms.add('solicitar-traslado-tpv');
+      vendedorPerms.add('configurar-terminal-local');
+      settings.permissionsByRole['Vendedor'] = Array.from(vendedorPerms);
+    }
+    if (settings.permissionsByRole['Rutero']) {
+      const ruteroPerms = new Set(settings.permissionsByRole['Rutero']);
+      ruteroPerms.add('emitir-manifiesto-despacho');
+      ruteroPerms.add('configurar-terminal-local');
+      settings.permissionsByRole['Rutero'] = Array.from(ruteroPerms);
+    }
+  } else {
+    settings.permissionsByRole = JSON.parse(JSON.stringify(initialPermissions));
   }
 
   return settings;

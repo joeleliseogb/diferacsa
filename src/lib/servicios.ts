@@ -277,4 +277,4 @@ export type * from './delivery-service';
 export type * from './product-service';
 export type * from './supplier-service';
 export type { UserRole, User } from './user-service';
-export type { Permission } from './auth-service';
+export type { Permission, PermissionMeta } from './auth-service';
