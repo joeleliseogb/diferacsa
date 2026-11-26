@@ -229,7 +229,7 @@ export default function PaginaCajero() {
     const facturasFiltradas = useMemo(() => {
         const facturasPendientes = ventasPendientes.filter(f => {
             const hasRemainingBalance = f.remaining > 0;
-            const isPendingStatus = ['Pendiente de Pago', 'Pago Parcial', 'Certificado', 'Pago en Obra'].includes(f.status);
+            const isPendingStatus = ['Pendiente de Pago', 'Pago Parcial', 'Certificado', 'Pago en Obra', 'Pendiente'].includes(f.status);
             return hasRemainingBalance && isPendingStatus;
         });
     
@@ -648,8 +648,14 @@ export default function PaginaCajero() {
         cargarDependencias();
     };
     
+    const esFacturaVencida = (estado: string, dueDate?: string): boolean => {
+        if (estado !== 'Pendiente de Pago' || !dueDate) return false;
+        const todayStr = new Date().toISOString().split('T')[0];
+        return dueDate < todayStr;
+    };
+
     const obtenerVarianteEstadoFactura = (estado: string, dueDate?: string): "secondary" | "outline" | "destructive" | "default" => {
-        if (estado === 'Pendiente de Pago' && dueDate && isPast(new Date(dueDate))) {
+        if (esFacturaVencida(estado, dueDate)) {
             return 'destructive';
         }
         switch (estado) {
@@ -662,6 +668,7 @@ export default function PaginaCajero() {
                 return 'destructive';
             case 'Pendiente de Pago':
             case 'Pago Parcial':
+            case 'Pendiente':
                 return 'outline';
             default:
                 return 'default';
@@ -982,7 +989,9 @@ export default function PaginaCajero() {
                                                             <TableCell className="font-medium">{venta.invoice}</TableCell>
                                                             <TableCell>{venta.customerName}</TableCell>
                                                             <TableCell>
-                                                                <Badge variant={obtenerVarianteEstadoFactura(venta.status, venta.dueDate)}>{venta.status === 'Pendiente de Pago' && venta.dueDate && isPast(new Date(venta.dueDate)) ? 'Vencida' : venta.status}</Badge>
+                                                                <Badge variant={obtenerVarianteEstadoFactura(venta.status, venta.dueDate)}>
+                                                                    {esFacturaVencida(venta.status, venta.dueDate) ? 'Vencida' : venta.status}
+                                                                </Badge>
                                                             </TableCell>
                                                             <TableCell className="text-right font-semibold">Q{venta.remaining.toFixed(2)}</TableCell>
                                                             <TableCell className="text-right">

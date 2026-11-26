@@ -15,7 +15,7 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { LogOut, Calculator, Search, Settings, ChevronDown, CheckCircle2, User as UserIcon } from 'lucide-react';
+import { LogOut, Calculator, Search, Settings, ChevronDown, CheckCircle2, User as UserIcon, SlidersHorizontal } from 'lucide-react';
 import { MainNav } from '@/components/main-nav';
 import { ThemeProvider } from '@/components/theme-provider';
 import { ThemeToggle } from '@/components/theme-toggle';
@@ -130,12 +130,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             {/* Pie del Sidebar: Configuración, Cerrar Sesión y Badge de Estado (como en theme.jpeg) */}
             <SidebarFooter className="p-3 pt-2 border-t border-border/50 space-y-1 group-data-[collapsible=icon]:p-1.5 group-data-[collapsible=icon]:flex group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:items-center">
               <Link 
-                href="/settings" 
-                title="Configuración"
+                href="/settings/terminal" 
+                title="Ajustes de Terminal y Estación"
                 className="flex items-center gap-3 px-3 py-2 rounded-xl text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:w-9 group-data-[collapsible=icon]:h-9 group-data-[collapsible=icon]:p-0"
               >
-                <Settings className="w-4.5 h-4.5 flex-shrink-0" />
-                <span className="group-data-[collapsible=icon]:hidden">Configuración</span>
+                <SlidersHorizontal className="w-4.5 h-4.5 flex-shrink-0" />
+                <span className="group-data-[collapsible=icon]:hidden">Ajustes</span>
               </Link>
 
               <button 

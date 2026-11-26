@@ -9,6 +9,25 @@ export async function GET(
   try {
     const { id } = await params;
 
+    if (id === '0' || id === 'CF') {
+      return NextResponse.json({
+        id: '0',
+        name: 'Cliente General',
+        nit: 'CF',
+        address: 'Ciudad',
+        phone: '',
+        email: '',
+        creditLimit: 'Q0.00',
+        currentBalance: 'Q0.00',
+        creditTerms: '0',
+        totalSpent: 'Q0.00',
+        lastPurchase: '',
+        purchaseHistory: [],
+        orders: [],
+        quotes: [],
+      });
+    }
+
     const c = await prisma.customer.findUnique({
       where: { id },
       include: {

@@ -254,17 +254,29 @@ export async function saveCustomer(customerToSave: Customer): Promise<void> {
 
 export async function addPurchaseToHistory(customerId: string, purchase: Omit<Purchase, 'products'> & { products: PurchaseProduct[] }): Promise<void> {
     await ensureDataIsSeeded();
-    const customer = await getCustomer(customerId);
+    let customer = await getCustomer(customerId);
+    if (!customer) {
+      if (customerId === '0' || customerId === GENERAL_CUSTOMER.id) {
+        customer = JSON.parse(JSON.stringify(GENERAL_CUSTOMER));
+      } else {
+        customer = memoryCustomers.find(c => c.id === customerId);
+      }
+    }
     if (!customer) return;
 
     if (!customer.purchaseHistory) {
       customer.purchaseHistory = [];
     }
     
-    customer.purchaseHistory.push(purchase as Purchase);
+    const existingIndex = customer.purchaseHistory.findIndex(p => p.invoice === purchase.invoice);
+    if (existingIndex >= 0) {
+      customer.purchaseHistory[existingIndex] = purchase as Purchase;
+    } else {
+      customer.purchaseHistory.push(purchase as Purchase);
+    }
 
     // Recalculate and update aggregates if it's a real customer
-    if(customerId !== '0') {
+    if(customerId !== '0' && customerId !== GENERAL_CUSTOMER.id) {
       const currentTotalSpent = parseQ(customer.totalSpent);
       const purchaseTotal = parseQ(purchase.total);
       customer.totalSpent = `Q${(currentTotalSpent + purchaseTotal).toFixed(2)}`;
@@ -280,6 +292,37 @@ export async function addPurchaseToHistory(customerId: string, purchase: Omit<Pu
     }
 
     await saveCustomer(customer);
+
+    // Sincronizar en segundo plano con la base de datos API local
+    try {
+      const url = typeof window !== 'undefined' ? '/api/invoices' : 'http://localhost:9002/api/invoices';
+      const totalNum = parseQ(purchase.total);
+      const isPending = purchase.status !== 'Pagado';
+      await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: purchase.invoice,
+          invoiceNumber: purchase.invoice,
+          customerId: customer.id,
+          branchId: purchase.branchId || 'branch-matriz',
+          total: totalNum,
+          balance: isPending ? totalNum : 0,
+          isCredit: purchase.status === 'Pendiente de Pago' || purchase.status === 'Pago en Obra',
+          isPending,
+          cashierName: customer.name || 'Cajero Mostrador',
+          date: purchase.date,
+          items: (purchase.products || []).map(p => ({
+            sku: p.sku,
+            qty: p.qty,
+            price: p.price,
+            name: p.name
+          }))
+        })
+      });
+    } catch {
+      // Modo offline seguro
+    }
 }
 
 export interface OrderWithCustomer extends Order {
@@ -515,14 +558,49 @@ export interface InvoiceWithCustomer extends Purchase {
   customerId: string;
   customerName: string;
   customer?: Customer;
+  paymentMethod?: string;
 }
 
 export interface InvoiceWithCustomerAndBalance extends InvoiceWithCustomer {
   remaining: number;
+  paymentMethod?: string;
 }
 
 
 export async function getAllInvoices(): Promise<InvoiceWithCustomerAndBalance[]> {
+  await ensureDataIsSeeded();
+  const invoiceMap = new Map<string, InvoiceWithCustomerAndBalance>();
+
+  // Recargar memoria desde localStorage para capturar las ventas más recientes del TPV
+  if (typeof window !== 'undefined') {
+    const freshCustomers = loadStore<Customer[]>(CUSTOMERS_STORE_KEY, []);
+    if (freshCustomers && freshCustomers.length > 0) {
+      memoryCustomers = freshCustomers;
+    }
+  }
+
+  // 1. Facturas locales de clientes en memoria / localStorage (ventas activas del TPV y mostrador)
+  for (const customer of memoryCustomers) {
+    if (customer.purchaseHistory && Array.isArray(customer.purchaseHistory)) {
+      for (const invoice of customer.purchaseHistory) {
+        const totalAmount = parseQ(invoice.total);
+        const paidAmount = (invoice.payments || []).reduce((sum, p) => sum + p.amount, 0);
+        const remaining = invoice.status === 'Anulado' ? 0 : Math.max(0, totalAmount - paidAmount);
+        invoiceMap.set(invoice.invoice, {
+          ...invoice,
+          customerId: customer.id,
+          customerName: customer.name,
+          remaining,
+          status: invoice.status,
+          branchId: invoice.branchId || 'branch-matriz',
+          terminalId: invoice.terminalId,
+          payments: invoice.payments || [],
+        });
+      }
+    }
+  }
+
+  // 2. Facturas de la base de datos (API / Prisma SQLite)
   try {
     const url = typeof window !== 'undefined'
       ? '/api/invoices?limit=100'
@@ -530,43 +608,37 @@ export async function getAllInvoices(): Promise<InvoiceWithCustomerAndBalance[]>
     const res = await fetch(url);
     if (res.ok) {
       const data = await res.json();
-      if (data.items && data.items.length > 0) {
-        return data.items.map((item: any) => ({
-          invoice: item.invoice,
-          date: item.date,
-          products: [],
-          total: item.total,
-          status: item.status,
-          paymentMethod: item.paymentMethod,
-          customerId: item.customerId,
-          customerName: item.customerName,
-          remaining: item.remaining,
-          branchId: item.branchId || 'branch-matriz',
-          payments: [],
-        }));
+      if (data.items && Array.isArray(data.items)) {
+        for (const item of data.items) {
+          if (!invoiceMap.has(item.invoice)) {
+            const rawStatus = item.status;
+            const normalizedStatus = (rawStatus === 'Pendiente' || (item.remaining > 0 && rawStatus !== 'Anulado'))
+              ? 'Pendiente de Pago'
+              : rawStatus;
+
+            invoiceMap.set(item.invoice, {
+              invoice: item.invoice,
+              date: item.date,
+              products: [],
+              total: item.total,
+              status: normalizedStatus,
+              paymentMethod: item.paymentMethod,
+              customerId: item.customerId,
+              customerName: item.customerName,
+              remaining: typeof item.remaining === 'number' ? item.remaining : parseQ(item.remaining),
+              branchId: item.branchId || 'branch-matriz',
+              terminalId: item.terminalId,
+              payments: [],
+            });
+          }
+        }
       }
     }
   } catch {
-    // fallback
+    // Si la API falla, los datos en memoria local se preservan
   }
 
-  const customers = memoryCustomers;
-  let allInvoices: InvoiceWithCustomerAndBalance[] = [];
-  for (const customer of customers) {
-    if (customer.purchaseHistory) {
-      for (const invoice of customer.purchaseHistory) {
-        const totalAmount = parseQ(invoice.total);
-        const paidAmount = (invoice.payments || []).reduce((sum, p) => sum + p.amount, 0);
-        allInvoices.push({
-          ...invoice,
-          customerId: customer.id,
-          customerName: customer.name,
-          remaining: invoice.status === 'Anulado' ? 0 : totalAmount - paidAmount,
-        });
-      }
-    }
-  }
-  return allInvoices;
+  return Array.from(invoiceMap.values());
 }
 
 export async function certifyInvoice(customerId: string, invoiceId: string): Promise<void> {
@@ -648,7 +720,10 @@ export async function cancelInvoice(invoice: InvoiceWithCustomerAndBalance): Pro
 export async function registerPayment(customerId: string, invoiceId: string, paymentAmount: number, paymentMethod: string, documentNumber?: string): Promise<void> {
     await ensureDataIsSeeded();
     
-    const customer = await getCustomer(customerId);
+    let customer = await getCustomer(customerId);
+    if (!customer) {
+      customer = memoryCustomers.find(c => (c.purchaseHistory || []).some(p => p.invoice === invoiceId));
+    }
     if (!customer) return;
 
     const invoiceIndex = (customer.purchaseHistory || []).findIndex(p => p.invoice === invoiceId);
