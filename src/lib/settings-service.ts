@@ -80,6 +80,8 @@ export type PosSettings = {
   allowPendingInvoices: boolean;
   allowIndividualItemPriceTierChange: boolean;
   checkoutWorkflow: 'ask' | 'direct_cash' | 'direct_pending';
+  printReceiptOnPayment?: boolean;
+  receiptPrinterFormat?: 'ticket_80mm' | 'standard_pdf';
 };
 
 export type StockControlSettings = {
@@ -220,6 +222,8 @@ const initialSettings: Settings = {
     allowPendingInvoices: true,
     allowIndividualItemPriceTierChange: true,
     checkoutWorkflow: 'ask',
+    printReceiptOnPayment: true,
+    receiptPrinterFormat: 'ticket_80mm',
   },
   stockSettings: {
     allowNegativeStock: true,
@@ -270,6 +274,12 @@ function sanitizeSettings(settings: Settings): Settings {
     }
     if (settings.posSettings.checkoutWorkflow === undefined) {
       settings.posSettings.checkoutWorkflow = 'ask';
+    }
+    if (settings.posSettings.printReceiptOnPayment === undefined) {
+      settings.posSettings.printReceiptOnPayment = true;
+    }
+    if (!settings.posSettings.receiptPrinterFormat) {
+      settings.posSettings.receiptPrinterFormat = 'ticket_80mm';
     }
   } else {
     settings.posSettings = JSON.parse(JSON.stringify(initialSettings.posSettings));

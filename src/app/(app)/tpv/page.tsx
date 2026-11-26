@@ -1512,6 +1512,7 @@ function TPVContent() {
         dueDate: hasCredit ? new Date(Date.now() + (parseInt(selectedCustomer.creditTerms) || 0) * 24 * 60 * 60 * 1000).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
         branchId: selectedBranchId,
         terminalId: selectedTerminalId,
+        sellerName: user?.name || currentUser.name || 'Joel Eliseo',
     };
     
     await addPurchaseToHistory(selectedCustomer.id, purchase);
@@ -1574,6 +1575,7 @@ function TPVContent() {
         products: cart.map(item => ({ sku: item.sku, name: item.name, qty: item.qty, price: item.price })),
         branchId: selectedBranchId,
         terminalId: selectedTerminalId,
+        sellerName: user?.name || currentUser.name || 'Joel Eliseo',
     };
     
     await addPurchaseToHistory(selectedCustomer.id, purchase);

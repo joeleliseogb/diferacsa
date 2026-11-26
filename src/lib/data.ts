@@ -40,6 +40,10 @@ export interface Purchase {
   notes?: string;
   branchId: string;
   terminalId?: string;
+  sellerName?: string;
+  sellerId?: string;
+  certifiedAt?: string;
+  felUuid?: string;
   /** Almacén del que se descontó el inventario (si difiere del id de sucursal). */
   warehouseId?: string;
 }
@@ -228,7 +232,9 @@ export const initialCustomers: Customer[] = [
             { sku: "ACR-01", name: "Varilla de Hierro 1/2 pulg", qty: 150, price: 39.00 },
           ],
           dueDate: "2024-08-21",
-          branchId: "1"
+          branchId: "1",
+          terminalId: "1",
+          sellerName: "Joel Eliseo"
         },
         { 
           invoice: "FACA-1198", 
@@ -240,7 +246,11 @@ export const initialCustomers: Customer[] = [
             { sku: "TOR-01", name: "Tornillo de tabla yeso 1 pulg (Caja 100)", qty: 50, price: 18.00 },
           ],
           payments: [{ date: '2024-07-10', amount: 85950.00, method: 'Transferencia Bancaria', documentNumber: 'GTQ-BANK-889977' }],
-          branchId: "2"
+          branchId: "2",
+          terminalId: "2",
+          sellerName: "Carlos Méndez",
+          certifiedAt: "2024-06-15T10:30:00",
+          felUuid: "SAT-77A91B2C-44F1"
         },
       ],
       orders: [

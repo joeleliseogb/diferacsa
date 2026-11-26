@@ -8,7 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { PlusCircle, DollarSign, ArrowUp, ArrowDown, Banknote, Search, FileText, Printer, LockKeyholeOpen, PiggyBank, Receipt, History, WalletCards, LogOut, HandCoins, HardHat, Coins, CheckCircle2, AlertTriangle, Eye, EyeOff, Scale, ShieldCheck } from "lucide-react";
+import { PlusCircle, DollarSign, ArrowUp, ArrowDown, Banknote, Search, FileText, Printer, LockKeyholeOpen, PiggyBank, Receipt, History, WalletCards, LogOut, HandCoins, HardHat, Coins, CheckCircle2, AlertTriangle, Eye, EyeOff, Scale, ShieldCheck, Clock, User, Check, Building, FileCheck } from "lucide-react";
 import type { Branch, PaymentMethod, PurchaseOrderWithSupplier, PosTerminal, CompanyInfo, Closure, Movement, InvoiceWithCustomerAndBalance, PosSettings, Settings, Customer, BulkPaymentResult, Supplier, BulkSupplierPaymentResult, ReservationWithDetails } from "@/lib/servicios";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -16,7 +16,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { getAllInvoices, registerPayment, getCashRegisterMovements, addCashRegisterMovement, getAllPurchaseOrders, getCompanyInfo, getBranches, getPosTerminals, getClosures, saveClosure, getPaymentMethods, getSupplier, updatePurchaseOrder, getPosSettings, getSettings, getCustomers, registerBulkPayment, getSuppliers, registerBulkSupplierPayment, getAllReservations, saveReservation } from '@/lib/servicios';
+import { getAllInvoices, registerPayment, getCashRegisterMovements, addCashRegisterMovement, getAllPurchaseOrders, getCompanyInfo, getBranches, getPosTerminals, getClosures, saveClosure, getPaymentMethods, getSupplier, updatePurchaseOrder, getPosSettings, getSettings, getCustomers, registerBulkPayment, getSuppliers, registerBulkSupplierPayment, getAllReservations, saveReservation, certifyInvoice } from '@/lib/servicios';
 import { isToday, parseISO, isPast, format, startOfToday } from 'date-fns';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -121,6 +121,15 @@ export default function PaginaCajero() {
     const printableRef = useRef<HTMLDivElement>(null);
     const printableReceiptRef = useRef<HTMLDivElement>(null);
     const [receiptData, setReceiptData] = useState<ReceiptData | null>(null);
+    const [isReceiptPreviewOpen, setIsReceiptPreviewOpen] = useState(false);
+
+    // Certificación de ventas FEL
+    const [terminoBusquedaCertificar, setTerminoBusquedaCertificar] = useState('');
+    const [filtroCertificacion, setFiltroCertificacion] = useState<'todas' | 'pendientes' | 'certificadas'>('todas');
+
+    // Abono a cuenta de cliente
+    const [busquedaClienteAbono, setBusquedaClienteAbono] = useState('');
+    const [facturaSeleccionadaAbonoId, setFacturaSeleccionadaAbonoId] = useState<string>('all');
 
     
     const [settings, setSettings] = useState<Settings | null>(null);
@@ -226,6 +235,28 @@ export default function PaginaCajero() {
         return items.sort((a,b) => new Date(b.fecha).getTime() - new Date(a.fecha).getTime());
     }, [movimientos, sucursalSeleccionada, terminalSeleccionada]);
 
+    const parseQ = (val?: string | number): number => {
+        if (typeof val === 'number') return val;
+        return parseFloat(String(val || '0').replace(/[Q,]/g, '')) || 0;
+    };
+
+    const getDiasVencimiento = (dueDate?: string) => {
+        if (!dueDate) return { dias: 0, esVencida: false, texto: 'Sin vencimiento' };
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const due = new Date(dueDate);
+        due.setHours(0, 0, 0, 0);
+        const diffTime = due.getTime() - today.getTime();
+        const dias = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+        if (dias < 0) {
+            return { dias, esVencida: true, texto: `Vencida hace ${Math.abs(dias)} ${Math.abs(dias) === 1 ? 'día' : 'días'}` };
+        } else if (dias === 0) {
+            return { dias: 0, esVencida: false, texto: 'Vence hoy' };
+        } else {
+            return { dias, esVencida: false, texto: `Vence en ${dias} ${dias === 1 ? 'día' : 'días'}` };
+        }
+    };
+
     const facturasFiltradas = useMemo(() => {
         const facturasPendientes = ventasPendientes.filter(f => {
             const hasRemainingBalance = f.remaining > 0;
@@ -239,10 +270,92 @@ export default function PaginaCajero() {
         return facturasPendientes.filter(v => 
             v.invoice.toLowerCase().includes(termino) ||
             v.customerName.toLowerCase().includes(termino) ||
+            (v.sellerName && v.sellerName.toLowerCase().includes(termino)) ||
+            (v.terminalId && v.terminalId.toLowerCase().includes(termino)) ||
             v.status.toLowerCase().includes(termino) ||
             v.date.includes(termino)
         );
     }, [ventasPendientes, terminoBusquedaCobrar]);
+
+    // Todas las ventas para la pestaña "Certificar Ventas"
+    const todasLasVentasFiltradas = useMemo(() => {
+        let items = [...ventasPendientes];
+        if (filtroCertificacion === 'certificadas') {
+            items = items.filter(v => v.certifiedAt || v.felUuid || v.status === 'Certificado');
+        } else if (filtroCertificacion === 'pendientes') {
+            items = items.filter(v => !v.certifiedAt && !v.felUuid && v.status !== 'Certificado' && v.status !== 'Anulado');
+        }
+
+        if (!terminoBusquedaCertificar) return items;
+        const termino = terminoBusquedaCertificar.toLowerCase();
+        return items.filter(v =>
+            v.invoice.toLowerCase().includes(termino) ||
+            v.customerName.toLowerCase().includes(termino) ||
+            (v.sellerName && v.sellerName.toLowerCase().includes(termino)) ||
+            (v.felUuid && v.felUuid.toLowerCase().includes(termino)) ||
+            v.date.includes(termino)
+        );
+    }, [ventasPendientes, filtroCertificacion, terminoBusquedaCertificar]);
+
+    // Clientes que deben facturas
+    const clientesConDeuda = useMemo(() => {
+        const map = new Map<string, { customer: Customer; pendingInvoices: InvoiceWithCustomerAndBalance[]; totalDebt: number }>();
+        
+        ventasPendientes.filter(v => v.remaining > 0 && v.status !== 'Anulado').forEach(inv => {
+            const key = inv.customerId || inv.customerName;
+            if (!map.has(key)) {
+                const found = customers.find(c => c.id === inv.customerId || c.name === inv.customerName) || {
+                    id: inv.customerId,
+                    name: inv.customerName,
+                    nit: 'C/F',
+                    currentBalance: `Q${inv.remaining.toFixed(2)}`,
+                    phones: [],
+                    addresses: [],
+                } as unknown as Customer;
+                map.set(key, { customer: found, pendingInvoices: [inv], totalDebt: inv.remaining });
+            } else {
+                const item = map.get(key)!;
+                item.pendingInvoices.push(inv);
+                item.totalDebt += inv.remaining;
+            }
+        });
+
+        // Asegurar que si un cliente en customers tiene saldo pendiente también esté
+        customers.filter(c => c.id !== '0').forEach(c => {
+            const bal = typeof c.currentBalance === 'number' ? c.currentBalance : parseFloat(String(c.currentBalance || '0').replace(/[Q,]/g, '')) || 0;
+            if (bal > 0 && !map.has(c.id) && !map.has(c.name)) {
+                map.set(c.id, { customer: c, pendingInvoices: [], totalDebt: bal });
+            }
+        });
+
+        return Array.from(map.values());
+    }, [ventasPendientes, customers]);
+
+    const clientesConDeudaFiltrados = useMemo(() => {
+        if (!busquedaClienteAbono) return clientesConDeuda;
+        const q = busquedaClienteAbono.toLowerCase();
+        return clientesConDeuda.filter(({ customer }) =>
+            customer.name.toLowerCase().includes(q) ||
+            (customer.nit && customer.nit.toLowerCase().includes(q))
+        );
+    }, [clientesConDeuda, busquedaClienteAbono]);
+
+    const facturasClienteActual = useMemo(() => {
+        if (!clienteAbono) return [];
+        return ventasPendientes.filter(v =>
+            (v.customerId === clienteAbono.id || v.customerName === clienteAbono.name) &&
+            v.remaining > 0 &&
+            v.status !== 'Anulado'
+        );
+    }, [clienteAbono, ventasPendientes]);
+
+    const deudaTotalClienteActual = useMemo(() => {
+        if (!clienteAbono) return 0;
+        if (facturasClienteActual.length > 0) {
+            return facturasClienteActual.reduce((sum, f) => sum + f.remaining, 0);
+        }
+        return typeof clienteAbono.currentBalance === 'number' ? clienteAbono.currentBalance : parseFloat(String(clienteAbono.currentBalance || '0').replace(/[Q,]/g, '')) || 0;
+    }, [clienteAbono, facturasClienteActual]);
 
     const ordenesFiltradas = useMemo(() => {
         const ordenesPendientes = ordenesPorPagar.filter(o => {
@@ -356,6 +469,44 @@ export default function PaginaCajero() {
         setDialogoPagoAbierto(true);
       }
     
+    const imprimirReciboActual = () => {
+        setTimeout(() => {
+            const input = printableReceiptRef.current;
+            if (input) {
+                html2canvas(input, { scale: 2 }).then((canvas) => {
+                    const imgData = canvas.toDataURL('image/png');
+                    const pdfWidth = 210; // A4 width in mm
+                    const canvasWidth = canvas.width;
+                    const canvasHeight = canvas.height;
+                    const ratio = canvasWidth / canvasHeight;
+                    const pdfHeight = pdfWidth / ratio;
+                    
+                    const pdf = new jsPDF('p', 'mm', [pdfWidth, pdfHeight]);
+                    pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight);
+                    pdf.autoPrint();
+                    window.open(pdf.output('bloburl'), '_blank');
+                });
+            }
+        }, 100);
+    };
+
+    const manejarCertificarFactura = async (venta: InvoiceWithCustomerAndBalance) => {
+        try {
+            await certifyInvoice(venta.customerId, venta.invoice);
+            toast({
+                title: "Factura Certificada ante SAT",
+                description: `Se emitió el DTE FEL para la factura ${venta.invoice} exitosamente.`,
+            });
+            await cargarDependencias();
+        } catch (error: any) {
+            toast({
+                title: "Error al certificar",
+                description: error.message || "No se pudo certificar la factura.",
+                variant: "destructive"
+            });
+        }
+    };
+
     const manejarRegistrarPago = async () => {
         if (!facturaSeleccionada || !detallesPago.monto || !detallesPago.metodo || !sucursalSeleccionada) {
           toast({ title: "Error", description: "Datos incompletos o sucursal no seleccionada.", variant: "destructive" });
@@ -385,6 +536,43 @@ export default function PaginaCajero() {
             paymentMethod: metodoPagoSeleccionado.name
         };
         await addCashRegisterMovement(nuevoMovimientoPago);
+
+        const previousBalance = facturaSeleccionada.remaining;
+        const newBalance = Math.max(0, previousBalance - montoPago);
+        const branch = sucursales.find(s => s.id.toString() === sucursalSeleccionada);
+        const customerObj = customers.find(c => c.id === facturaSeleccionada.customerId || c.name === facturaSeleccionada.customerName) || {
+            id: facturaSeleccionada.customerId,
+            name: facturaSeleccionada.customerName,
+            nit: 'C/F',
+            currentBalance: `Q${newBalance.toFixed(2)}`,
+            phones: [],
+            addresses: [],
+        } as unknown as Customer;
+
+        const newReceipt: ReceiptData = {
+            type: 'customerPayment',
+            payment: {
+                amount: montoPago,
+                method: metodoPagoSeleccionado.name,
+                date: new Date().toISOString(),
+                documentNumber: detallesPago.documentNumber || `REC-${Date.now().toString().slice(-6)}`
+            },
+            entity: customerObj,
+            companyInfo: infoEmpresa!,
+            branchInfo: branch,
+            appliedTo: [{ id: facturaSeleccionada.invoice, amount: montoPago }],
+            balance: {
+                previous: previousBalance,
+                new: newBalance,
+            }
+        };
+
+        setReceiptData(newReceipt);
+        setIsReceiptPreviewOpen(true);
+
+        if (settings?.posSettings?.printReceiptOnPayment !== false) {
+            imprimirReciboActual();
+        }
         
         toast({
           title: "Pago Registrado",
@@ -410,19 +598,88 @@ export default function PaginaCajero() {
         const selectedMethod = metodosPago.find(m => m.id.toString() === detallesPago.metodo);
         if (!selectedMethod) return;
 
-        const paymentResult = await registerBulkPayment(clienteAbono.id, amount, selectedMethod.name, detallesPago.documentNumber);
-        
-        await addCashRegisterMovement({
-            id: Date.now(),
-            fecha: new Date().toISOString().replace('T', ' ').substring(0, 16),
-            tipo: 'Pago Factura',
-            concepto: `Abono a cuenta de ${clienteAbono.name}`,
-            ingreso: amount,
-            egreso: 0,
-            branchId: sucursalSeleccionada,
-            terminalId: terminalSeleccionada || undefined,
-            paymentMethod: selectedMethod.name
-        });
+        const branch = sucursales.find(s => s.id.toString() === sucursalSeleccionada);
+
+        // Si seleccionó una factura específica en lugar de 'all'
+        if (facturaSeleccionadaAbonoId && facturaSeleccionadaAbonoId !== 'all') {
+            await registerPayment(clienteAbono.id, facturaSeleccionadaAbonoId, amount, selectedMethod.name, detallesPago.documentNumber);
+            
+            await addCashRegisterMovement({
+                id: Date.now(),
+                fecha: new Date().toISOString().replace('T', ' ').substring(0, 16),
+                tipo: 'Pago Factura',
+                concepto: `Cobro Factura ${facturaSeleccionadaAbonoId} a ${clienteAbono.name}`,
+                ingreso: amount,
+                egreso: 0,
+                branchId: sucursalSeleccionada,
+                terminalId: terminalSeleccionada || undefined,
+                paymentMethod: selectedMethod.name
+            });
+
+            const invObj = ventasPendientes.find(v => v.invoice === facturaSeleccionadaAbonoId);
+            const prevBal = invObj?.remaining ?? amount;
+            const newBal = Math.max(0, prevBal - amount);
+
+            const newReceipt: ReceiptData = {
+                type: 'customerPayment',
+                payment: {
+                    amount,
+                    method: selectedMethod.name,
+                    date: new Date().toISOString(),
+                    documentNumber: detallesPago.documentNumber || `REC-${Date.now().toString().slice(-6)}`
+                },
+                entity: clienteAbono,
+                companyInfo: infoEmpresa!,
+                branchInfo: branch,
+                appliedTo: [{ id: facturaSeleccionadaAbonoId, amount }],
+                balance: {
+                    previous: prevBal,
+                    new: newBal,
+                }
+            };
+            setReceiptData(newReceipt);
+            setIsReceiptPreviewOpen(true);
+            if (settings?.posSettings?.printReceiptOnPayment !== false) {
+                imprimirReciboActual();
+            }
+        } else {
+            const paymentResult = await registerBulkPayment(clienteAbono.id, amount, selectedMethod.name, detallesPago.documentNumber);
+            
+            await addCashRegisterMovement({
+                id: Date.now(),
+                fecha: new Date().toISOString().replace('T', ' ').substring(0, 16),
+                tipo: 'Pago Factura',
+                concepto: `Abono a cuenta de ${clienteAbono.name}`,
+                ingreso: amount,
+                egreso: 0,
+                branchId: sucursalSeleccionada,
+                terminalId: terminalSeleccionada || undefined,
+                paymentMethod: selectedMethod.name
+            });
+
+            const newReceipt: ReceiptData = {
+                type: 'customerPayment',
+                payment: {
+                    amount,
+                    method: selectedMethod.name,
+                    date: new Date().toISOString(),
+                    documentNumber: detallesPago.documentNumber || `REC-${Date.now().toString().slice(-6)}`
+                },
+                entity: paymentResult.customer,
+                companyInfo: infoEmpresa!,
+                branchInfo: branch,
+                appliedTo: paymentResult.paymentApplied.map(p => ({ id: p.invoiceId, amount: p.amountApplied })),
+                balance: {
+                    previous: paymentResult.originalBalance,
+                    new: paymentResult.newBalance,
+                }
+            };
+            setReceiptData(newReceipt);
+            setIsReceiptPreviewOpen(true);
+            if (settings?.posSettings?.printReceiptOnPayment !== false) {
+                imprimirReciboActual();
+            }
+        }
 
         toast({
             title: 'Pago Registrado',
@@ -432,50 +689,10 @@ export default function PaginaCajero() {
         setDialogoAbonoAbierto(false);
         setMontoAbono('');
         setClienteAbono(null);
+        setFacturaSeleccionadaAbonoId('all');
         setDetallesPago(prev => ({ ...prev, documentNumber: '' }));
-
-        // Prepare and print receipt
-        const branch = sucursales.find(s => s.id.toString() === sucursalSeleccionada);
-        setReceiptData({
-            type: 'customerPayment',
-            payment: {
-                amount,
-                method: selectedMethod.name,
-                date: new Date().toISOString(),
-                documentNumber: detallesPago.documentNumber
-            },
-            entity: paymentResult.customer,
-            companyInfo: infoEmpresa!,
-            branchInfo: branch,
-            appliedTo: paymentResult.paymentApplied.map(p => ({ id: p.invoiceId, amount: p.amountApplied })),
-            balance: {
-                previous: paymentResult.originalBalance,
-                new: paymentResult.newBalance,
-            }
-        });
-        
-        setTimeout(() => {
-            const input = printableReceiptRef.current;
-            if (input) {
-                html2canvas(input, { scale: 2 }).then((canvas) => {
-                    const imgData = canvas.toDataURL('image/png');
-                    const pdfWidth = 210; // A4 width in mm
-                    const canvasWidth = canvas.width;
-                    const canvasHeight = canvas.height;
-                    const ratio = canvasWidth / canvasHeight;
-                    const pdfHeight = pdfWidth / ratio;
-                    
-                    const pdf = new jsPDF('p', 'mm', [pdfWidth, pdfHeight]);
-                    pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight);
-                    pdf.autoPrint();
-                    window.open(pdf.output('bloburl'), '_blank');
-                });
-            }
-        }, 100);
-
-        await cargarDependencias(); // Recargar datos
+        await cargarDependencias();
     };
-
 
     const manejarAbrirDialogoPagoProveedor = (orden: PurchaseOrderWithSupplier) => {
         setOrdenSeleccionada(orden);
@@ -942,8 +1159,9 @@ export default function PaginaCajero() {
                 <ResizablePanelGroup direction="horizontal" className="flex-grow min-h-0">
                     <ResizablePanel defaultSize={70}>
                         <Tabs defaultValue="cobrar" className="flex-grow min-h-0 flex flex-col h-full pr-4">
-                            <TabsList className="grid w-full grid-cols-4">
+                            <TabsList className="grid w-full grid-cols-5">
                                 <TabsTrigger value="cobrar">Cuentas por Cobrar</TabsTrigger>
+                                <TabsTrigger value="certificar">Certificar Ventas</TabsTrigger>
                                 <TabsTrigger value="reservations">Apartados/Encargos</TabsTrigger>
                                 <TabsTrigger value="pagar">Cuentas por Pagar</TabsTrigger>
                                 <TabsTrigger value="historial">Historial de Cierres</TabsTrigger>
@@ -964,7 +1182,7 @@ export default function PaginaCajero() {
                                         <div className="relative pt-2">
                                             <Search className="absolute left-2.5 top-4.5 h-4 w-4 text-muted-foreground" />
                                             <Input 
-                                                placeholder="Buscar factura, cliente, estado..."
+                                                placeholder="Buscar factura, cliente, vendedor, terminal, estado..."
                                                 className="pl-8"
                                                 value={terminoBusquedaCobrar}
                                                 onChange={e => setTerminoBusquedaCobrar(e.target.value)}
@@ -978,29 +1196,230 @@ export default function PaginaCajero() {
                                                     <TableRow>
                                                         <TableHead className="px-4">Factura</TableHead>
                                                         <TableHead>Cliente</TableHead>
-                                                        <TableHead>Estado</TableHead>
+                                                        <TableHead>Vendedor</TableHead>
+                                                        <TableHead>Terminal</TableHead>
+                                                        <TableHead>Estado / Vencimiento</TableHead>
                                                         <TableHead className="text-right">Pendiente</TableHead>
                                                         <TableHead className="text-right">Acciones</TableHead>
                                                     </TableRow>
                                                 </TableHeader>
                                                 <TableBody>
-                                                    {facturasFiltradas.map((venta) => (
-                                                        <TableRow key={venta.invoice}>
-                                                            <TableCell className="font-medium">{venta.invoice}</TableCell>
-                                                            <TableCell>{venta.customerName}</TableCell>
-                                                            <TableCell>
-                                                                <Badge variant={obtenerVarianteEstadoFactura(venta.status, venta.dueDate)}>
-                                                                    {esFacturaVencida(venta.status, venta.dueDate) ? 'Vencida' : venta.status}
-                                                                </Badge>
-                                                            </TableCell>
-                                                            <TableCell className="text-right font-semibold">Q{venta.remaining.toFixed(2)}</TableCell>
-                                                            <TableCell className="text-right">
-                                                                <Button variant="outline" size="sm" onClick={() => puedeOperarCaja ? manejarAbrirDialogoPago(venta) : mostrarToastCajaCerrada()}>
-                                                                    <Banknote className="mr-2 h-4 w-4"/> Registrar Pago
-                                                                </Button>
+                                                    {facturasFiltradas.length === 0 ? (
+                                                        <TableRow>
+                                                            <TableCell colSpan={7} className="text-center py-8 text-muted-foreground">
+                                                                No hay facturas pendientes de cobro coincidentes.
                                                             </TableCell>
                                                         </TableRow>
-                                                    ))}
+                                                    ) : (
+                                                        facturasFiltradas.map((venta) => {
+                                                            const diasInfo = getDiasVencimiento(venta.dueDate);
+                                                            return (
+                                                                <TableRow key={venta.invoice}>
+                                                                    <TableCell className="font-mono font-medium">{venta.invoice}</TableCell>
+                                                                    <TableCell className="font-medium">{venta.customerName}</TableCell>
+                                                                    <TableCell>
+                                                                        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                                                                            <User className="h-3.5 w-3.5" />
+                                                                            <span className="font-medium text-foreground">{venta.sellerName || 'Joel Eliseo'}</span>
+                                                                        </div>
+                                                                    </TableCell>
+                                                                    <TableCell>
+                                                                        <Badge variant="outline" className="text-xs">
+                                                                            T-{venta.terminalId || '1'}
+                                                                        </Badge>
+                                                                    </TableCell>
+                                                                    <TableCell>
+                                                                        <div className="space-y-1">
+                                                                            <Badge variant={obtenerVarianteEstadoFactura(venta.status, venta.dueDate)}>
+                                                                                {esFacturaVencida(venta.status, venta.dueDate) ? 'Vencida' : venta.status}
+                                                                            </Badge>
+                                                                            {venta.dueDate && (
+                                                                                <div className={cn("text-[11px] flex items-center gap-1", diasInfo.esVencida ? "text-destructive font-semibold" : "text-muted-foreground")}>
+                                                                                    <Clock className="h-3 w-3" />
+                                                                                    {diasInfo.texto}
+                                                                                </div>
+                                                                            )}
+                                                                        </div>
+                                                                    </TableCell>
+                                                                    <TableCell className="text-right font-bold text-foreground">Q{venta.remaining.toFixed(2)}</TableCell>
+                                                                    <TableCell className="text-right">
+                                                                        <Button variant="outline" size="sm" onClick={() => puedeOperarCaja ? manejarAbrirDialogoPago(venta) : mostrarToastCajaCerrada()}>
+                                                                            <Banknote className="mr-2 h-4 w-4"/> Registrar Pago
+                                                                        </Button>
+                                                                    </TableCell>
+                                                                </TableRow>
+                                                            );
+                                                        })
+                                                    )}
+                                                </TableBody>
+                                            </Table>
+                                        </ScrollArea>
+                                    </CardContent>
+                                </Card>
+                            </TabsContent>
+                            <TabsContent value="certificar" className="mt-4 flex-grow overflow-hidden">
+                                <Card className="flex flex-col h-full">
+                                    <CardHeader>
+                                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                            <div>
+                                                <CardTitle className="flex items-center gap-2">
+                                                    <FileCheck className="h-5 w-5 text-emerald-600" />
+                                                    Certificar Facturas de Ventas (FEL / SAT)
+                                                </CardTitle>
+                                                <CardDescription>Audita y certifica en tiempo real los DTE electrónicos de todas las ventas del sistema.</CardDescription>
+                                            </div>
+                                            <div className="flex items-center gap-2">
+                                                <Button 
+                                                    variant={filtroCertificacion === 'todas' ? 'default' : 'outline'} 
+                                                    size="sm" 
+                                                    onClick={() => setFiltroCertificacion('todas')}
+                                                >
+                                                    Todas ({ventasPendientes.length})
+                                                </Button>
+                                                <Button 
+                                                    variant={filtroCertificacion === 'pendientes' ? 'default' : 'outline'} 
+                                                    size="sm" 
+                                                    onClick={() => setFiltroCertificacion('pendientes')}
+                                                    className={filtroCertificacion === 'pendientes' ? 'bg-amber-600 hover:bg-amber-700 text-white' : ''}
+                                                >
+                                                    Sin Certificar ({ventasPendientes.filter(v => !v.certifiedAt && !v.felUuid && v.status !== 'Certificado' && v.status !== 'Anulado').length})
+                                                </Button>
+                                                <Button 
+                                                    variant={filtroCertificacion === 'certificadas' ? 'default' : 'outline'} 
+                                                    size="sm" 
+                                                    onClick={() => setFiltroCertificacion('certificadas')}
+                                                    className={filtroCertificacion === 'certificadas' ? 'bg-emerald-600 hover:bg-emerald-700 text-white' : ''}
+                                                >
+                                                    Certificadas ({ventasPendientes.filter(v => v.certifiedAt || v.felUuid || v.status === 'Certificado').length})
+                                                </Button>
+                                            </div>
+                                        </div>
+                                        <div className="relative pt-2">
+                                            <Search className="absolute left-2.5 top-4.5 h-4 w-4 text-muted-foreground" />
+                                            <Input 
+                                                placeholder="Buscar por factura, cliente, vendedor o UUID SAT..."
+                                                className="pl-8"
+                                                value={terminoBusquedaCertificar}
+                                                onChange={e => setTerminoBusquedaCertificar(e.target.value)}
+                                            />
+                                        </div>
+                                    </CardHeader>
+                                    <CardContent className="flex-grow overflow-hidden">
+                                        <ScrollArea className="h-full">
+                                            <Table>
+                                                <TableHeader>
+                                                    <TableRow>
+                                                        <TableHead className="px-2 py-2 text-xs">Factura</TableHead>
+                                                        <TableHead className="px-2 py-2 text-xs">Fecha</TableHead>
+                                                        <TableHead className="px-2 py-2 text-xs">Cliente</TableHead>
+                                                        <TableHead className="px-2 py-2 text-xs">Vendedor</TableHead>
+                                                        <TableHead className="px-2 py-2 text-xs">Terminal</TableHead>
+                                                        <TableHead className="px-2 py-2 text-xs">Total</TableHead>
+                                                        <TableHead className="px-2 py-2 text-xs">Estado Cobro</TableHead>
+                                                        <TableHead className="px-2 py-2 text-xs">Estado FEL</TableHead>
+                                                        <TableHead className="px-2 py-2 text-xs text-right">Acción</TableHead>
+                                                    </TableRow>
+                                                </TableHeader>
+                                                <TableBody>
+                                                    {todasLasVentasFiltradas.length === 0 ? (
+                                                        <TableRow>
+                                                            <TableCell colSpan={9} className="text-center py-8 text-muted-foreground text-xs">
+                                                                No se encontraron ventas para certificar con los filtros actuales.
+                                                            </TableCell>
+                                                        </TableRow>
+                                                    ) : (
+                                                        todasLasVentasFiltradas.map((v) => {
+                                                            const estaCertificada = Boolean(v.certifiedAt || v.felUuid || v.status === 'Certificado');
+                                                            return (
+                                                                <TableRow key={v.invoice}>
+                                                                    <TableCell className="px-2 py-2 font-mono font-medium text-xs">{v.invoice}</TableCell>
+                                                                    <TableCell className="px-2 py-2 text-[11px] text-muted-foreground whitespace-nowrap">
+                                                                        {v.date?.includes('T') ? format(parseISO(v.date), 'dd/MM/yy HH:mm') : v.date}
+                                                                    </TableCell>
+                                                                    <TableCell className="px-2 py-2 font-medium text-xs truncate max-w-[140px]">{v.customerName}</TableCell>
+                                                                    <TableCell className="px-2 py-2 text-xs">
+                                                                        <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                                                                            <User className="h-3 w-3" />
+                                                                            <span>{v.sellerName || 'Joel Eliseo'}</span>
+                                                                        </div>
+                                                                    </TableCell>
+                                                                    <TableCell className="px-2 py-2 text-xs">
+                                                                        <Badge variant="outline" className="text-[10px]">T-{v.terminalId || '1'}</Badge>
+                                                                    </TableCell>
+                                                                    <TableCell className="px-2 py-2 font-semibold text-xs">{v.total}</TableCell>
+                                                                    <TableCell className="px-2 py-2 text-xs">
+                                                                        <Badge variant={obtenerVarianteEstadoFactura(v.status, v.dueDate)} className="text-[10px]">
+                                                                            {v.status}
+                                                                        </Badge>
+                                                                    </TableCell>
+                                                                    <TableCell className="px-2 py-2 text-xs">
+                                                                        {estaCertificada ? (
+                                                                            <div className="space-y-0.5">
+                                                                                <Badge className="bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1 w-fit text-[10px] py-0 px-1.5">
+                                                                                    <CheckCircle2 className="h-3 w-3" /> Certificada FEL
+                                                                                </Badge>
+                                                                                <div className="font-mono text-[9px] text-muted-foreground truncate max-w-[110px]" title={v.felUuid || 'UUID SAT Oficial'}>
+                                                                                    {v.felUuid || 'SAT-DTE-CERT'}
+                                                                                </div>
+                                                                            </div>
+                                                                        ) : (
+                                                                            <Badge variant="outline" className="text-amber-600 border-amber-300 bg-amber-50 dark:bg-amber-950/30 flex items-center gap-1 w-fit text-[10px] py-0 px-1.5">
+                                                                                <Clock className="h-3 w-3" /> Sin Certificar
+                                                                            </Badge>
+                                                                        )}
+                                                                    </TableCell>
+                                                                    <TableCell className="px-2 py-2 text-right">
+                                                                        {!estaCertificada ? (
+                                                                            <Button 
+                                                                                size="sm" 
+                                                                                className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold h-7 text-[11px] gap-1 px-2.5"
+                                                                                onClick={() => manejarCertificarFactura(v)}
+                                                                            >
+                                                                                <FileCheck className="h-3 w-3" /> Certificar
+                                                                            </Button>
+                                                                        ) : (
+                                                                            <Button 
+                                                                                size="sm" 
+                                                                                variant="outline"
+                                                                                className="h-7 text-[11px] gap-1 px-2.5"
+                                                                                onClick={() => {
+                                                                                    const custObj = customers.find(c => c.id === v.customerId || c.name === v.customerName) || {
+                                                                                        id: v.customerId,
+                                                                                        name: v.customerName,
+                                                                                        nit: 'C/F',
+                                                                                        currentBalance: 'Q0.00',
+                                                                                        phones: [],
+                                                                                        addresses: [],
+                                                                                    } as unknown as Customer;
+                                                                                    const branch = sucursales.find(s => s.id.toString() === sucursalSeleccionada);
+                                                                                    setReceiptData({
+                                                                                        type: 'customerPayment',
+                                                                                        payment: {
+                                                                                            amount: parseQ(v.total),
+                                                                                            method: v.paymentMethod || 'Efectivo',
+                                                                                            date: v.certifiedAt || new Date().toISOString(),
+                                                                                            documentNumber: v.felUuid || `FEL-${v.invoice}`
+                                                                                        },
+                                                                                        entity: custObj,
+                                                                                        companyInfo: infoEmpresa!,
+                                                                                        branchInfo: branch,
+                                                                                        appliedTo: [{ id: v.invoice, amount: parseQ(v.total) }],
+                                                                                        balance: {
+                                                                                            previous: parseQ(v.total),
+                                                                                            new: v.remaining
+                                                                                        }
+                                                                                    });
+                                                                                    setIsReceiptPreviewOpen(true);
+                                                                                }}
+                                                                            >
+                                                                                <FileText className="h-3 w-3" /> Ver DTE
+                                                                            </Button>
+                                                                        )}
+                                                                    </TableCell>
+                                                                </TableRow>
+                                                            );
+                                                        })
+                                                    )}
                                                 </TableBody>
                                             </Table>
                                         </ScrollArea>
@@ -1214,57 +1633,313 @@ export default function PaginaCajero() {
               </DialogContent>
             </Dialog>
 
-             <Dialog open={dialogoAbonoAbierto} onOpenChange={setDialogoAbonoAbierto}>
-              <DialogContent>
-                <DialogHeader>
-                  <DialogTitle>Abonar a Cuenta de Cliente</DialogTitle>
-                  <DialogDescription>
-                    Selecciona un cliente y el monto a abonar. El pago se aplicará a las facturas más antiguas primero.
+            <Dialog open={dialogoAbonoAbierto} onOpenChange={(open) => {
+                 setDialogoAbonoAbierto(open);
+                 if (!open) {
+                     setClienteAbono(null);
+                     setMontoAbono('');
+                     setFacturaSeleccionadaAbonoId('all');
+                     setBusquedaClienteAbono('');
+                 }
+             }}>
+              <DialogContent className="sm:max-w-3xl max-h-[92vh] flex flex-col p-6">
+                <DialogHeader className="pb-3 border-b shrink-0">
+                  <div className="flex items-center justify-between">
+                      <DialogTitle className="flex items-center gap-2 text-lg font-bold">
+                          <HandCoins className="h-5 w-5 text-primary" />
+                          Abonar a Cuenta de Cliente
+                      </DialogTitle>
+                      {clienteAbono && (
+                          <Badge variant="outline" className="text-xs">
+                              Cliente Seleccionado
+                          </Badge>
+                      )}
+                  </div>
+                  <DialogDescription className="text-xs">
+                    {clienteAbono 
+                        ? `Aplica un abono al saldo general de ${clienteAbono.name} o liquida facturas específicas.`
+                        : "Selecciona un cliente deudor para amortizar su saldo pendiente."}
                   </DialogDescription>
                 </DialogHeader>
-                <div className="grid gap-4 py-4">
-                  <div className="grid grid-cols-4 items-center gap-4">
-                    <Label htmlFor="customer-select" className="text-right">Cliente</Label>
-                    <Select onValueChange={(value) => setClienteAbono(customers.find(c => c.id === value) || null)}>
-                        <SelectTrigger id="customer-select" className="col-span-3">
-                            <SelectValue placeholder="Seleccionar cliente..." />
-                        </SelectTrigger>
-                        <SelectContent>
-                            {customers.filter(c => c.id !== '0' && parseFloat(c.currentBalance.replace(/[Q,]/g,'')) > 0).map(customer => (
-                                <SelectItem key={customer.id} value={customer.id.toString()}>
-                                    {customer.name} (Deuda: {customer.currentBalance})
-                                </SelectItem>
-                            ))}
-                        </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="grid grid-cols-4 items-center gap-4">
-                    <Label htmlFor="monto-abono" className="text-right">Monto a Pagar</Label>
-                    <Input id="monto-abono" type="number" value={montoAbono} onChange={(e) => setMontoAbono(e.target.value)} className="col-span-3" placeholder="0.00"/>
-                  </div>
-                  <div className="grid grid-cols-4 items-center gap-4">
-                    <Label htmlFor="metodo-abono" className="text-right">Método</Label>
-                     <Select value={detallesPago.metodo} onValueChange={(value) => setDetallesPago(prev => ({...prev, metodo: value}))}>
-                        <SelectTrigger id="metodo-abono" className="col-span-3"><SelectValue placeholder="Seleccionar método..."/></SelectTrigger>
-                        <SelectContent>{metodosPago.map(metodo => (<SelectItem key={metodo.id} value={metodo.id.toString()}>{metodo.name}</SelectItem>))}</SelectContent>
-                    </Select>
-                  </div>
-                  {mostrarCampoDocumento && (
-                        <div className="grid grid-cols-4 items-center gap-4">
-                            <Label htmlFor="documentNumber-abono" className="text-right">No. Doc. / Ref.</Label>
-                            <Input
-                                id="documentNumber-abono"
-                                value={detallesPago.documentNumber}
-                                onChange={(e) => setDetallesPago(prev => ({...prev, documentNumber: e.target.value}))}
-                                className="col-span-3"
-                                placeholder="Ej: Cheque 12345, Transf. 67890"
-                            />
-                        </div>
-                    )}
+
+                <div className="flex-grow overflow-y-auto py-3 space-y-4 pr-1">
+                  {!clienteAbono ? (
+                      /* PASO 1: SELECCIONAR CLIENTE DEUDOR CON BÚSQUEDA */
+                      <div className="space-y-3">
+                          <div className="relative">
+                              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                              <Input 
+                                  placeholder="Buscar cliente deudor por nombre o NIT..."
+                                  className="pl-8 text-sm"
+                                  value={busquedaClienteAbono}
+                                  onChange={e => setBusquedaClienteAbono(e.target.value)}
+                              />
+                          </div>
+
+                          <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground pt-1 flex justify-between items-center">
+                              <span>Clientes con Saldo Pendiente ({clientesConDeudaFiltrados.length})</span>
+                              <span className="text-[11px] font-normal lowercase">Solo clientes con facturas o saldo por cobrar</span>
+                          </div>
+
+                          <ScrollArea className="h-[360px] border rounded-xl p-2 bg-muted/10">
+                              {clientesConDeudaFiltrados.length === 0 ? (
+                                  <div className="text-center py-12 text-sm text-muted-foreground">
+                                      No se encontraron clientes con cuentas por cobrar pendientes.
+                                  </div>
+                              ) : (
+                                  <div className="space-y-2">
+                                      {clientesConDeudaFiltrados.map(({ customer, pendingInvoices, totalDebt }) => (
+                                          <div 
+                                              key={customer.id}
+                                              onClick={() => {
+                                                  setClienteAbono(customer);
+                                                  setFacturaSeleccionadaAbonoId('all');
+                                                  setMontoAbono(totalDebt.toFixed(2));
+                                              }}
+                                              className="p-3.5 rounded-xl border bg-card hover:bg-accent/40 cursor-pointer transition-colors flex items-center justify-between gap-3 shadow-xs"
+                                          >
+                                              <div className="space-y-1">
+                                                  <div className="flex items-center gap-2">
+                                                      <span className="font-semibold text-foreground text-sm">{customer.name}</span>
+                                                      <Badge variant="outline" className="text-[10px]">NIT: {customer.nit || 'C/F'}</Badge>
+                                                  </div>
+                                                  <div className="text-xs text-muted-foreground flex items-center gap-3">
+                                                      <span>{pendingInvoices.length} {pendingInvoices.length === 1 ? 'factura pendiente' : 'facturas pendientes'}</span>
+                                                      {pendingInvoices.some(p => p.dueDate && isPast(startOfToday()) && new Date(p.dueDate) < startOfToday()) && (
+                                                          <span className="text-destructive font-medium flex items-center gap-1">
+                                                              <AlertTriangle className="h-3 w-3" /> Con facturas vencidas
+                                                          </span>
+                                                      )}
+                                                  </div>
+                                              </div>
+                                              <div className="text-right shrink-0">
+                                                  <div className="text-base font-bold text-destructive font-mono">Q{totalDebt.toFixed(2)}</div>
+                                                  <Button size="sm" variant="secondary" className="h-7 text-xs mt-1">
+                                                      Seleccionar
+                                                  </Button>
+                                              </div>
+                                          </div>
+                                      ))}
+                                  </div>
+                              )}
+                          </ScrollArea>
+                      </div>
+                  ) : (
+                      /* PASO 2: DETALLE DE DEUDA, FACTURAS PENDIENTES Y PAGO */
+                      <div className="space-y-4">
+                          {/* Tarjeta del Cliente Seleccionado */}
+                          <div className="p-3.5 rounded-xl border bg-card flex items-center justify-between gap-4">
+                              <div className="space-y-0.5">
+                                  <div className="flex items-center gap-2">
+                                      <Building className="h-4 w-4 text-primary" />
+                                      <span className="font-bold text-base text-foreground">{clienteAbono.name}</span>
+                                      <Badge variant="outline" className="text-xs">NIT: {clienteAbono.nit || 'C/F'}</Badge>
+                                  </div>
+                                  <div className="text-xs text-muted-foreground">
+                                      Deuda Total Acumulada: <span className="font-bold text-destructive font-mono">Q{deudaTotalClienteActual.toFixed(2)}</span>
+                                  </div>
+                              </div>
+                              <Button 
+                                  variant="ghost" 
+                                  size="sm" 
+                                  className="h-8 text-xs text-muted-foreground hover:text-foreground"
+                                  onClick={() => {
+                                      setClienteAbono(null);
+                                      setFacturaSeleccionadaAbonoId('all');
+                                      setMontoAbono('');
+                                  }}
+                              >
+                                  Cambiar Cliente
+                              </Button>
+                          </div>
+
+                          {/* Selección de Destino del Abono */}
+                          <div className="space-y-2">
+                              <div className="flex items-center justify-between">
+                                  <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                                      Facturas Pendientes del Cliente ({facturasClienteActual.length})
+                                  </Label>
+                                  <Button 
+                                      type="button" 
+                                      variant={facturaSeleccionadaAbonoId === 'all' ? 'default' : 'outline'}
+                                      size="sm"
+                                      className="h-7 text-xs"
+                                      onClick={() => {
+                                          setFacturaSeleccionadaAbonoId('all');
+                                          setMontoAbono(deudaTotalClienteActual.toFixed(2));
+                                      }}
+                                  >
+                                      Abonar a Toda la Cuenta (Saldo General)
+                                  </Button>
+                              </div>
+
+                              <div className="border rounded-xl overflow-hidden">
+                                  <Table>
+                                      <TableHeader>
+                                          <TableRow className="bg-muted/30">
+                                              <TableHead className="w-10"></TableHead>
+                                              <TableHead className="text-xs">Factura</TableHead>
+                                              <TableHead className="text-xs">Vendedor</TableHead>
+                                              <TableHead className="text-xs">Terminal</TableHead>
+                                              <TableHead className="text-xs">Vencimiento</TableHead>
+                                              <TableHead className="text-xs text-right">Saldo Factura</TableHead>
+                                          </TableRow>
+                                      </TableHeader>
+                                      <TableBody>
+                                          {facturasClienteActual.length === 0 ? (
+                                              <TableRow>
+                                                  <TableCell colSpan={6} className="text-center py-4 text-xs text-muted-foreground">
+                                                      No hay facturas desglosadas; el abono se aplicará directamente al saldo acumulado del cliente.
+                                                  </TableCell>
+                                              </TableRow>
+                                          ) : (
+                                              facturasClienteActual.map((f) => {
+                                                  const diasInfo = getDiasVencimiento(f.dueDate);
+                                                  const esSeleccionada = facturaSeleccionadaAbonoId === f.invoice;
+                                                  return (
+                                                      <TableRow 
+                                                          key={f.invoice}
+                                                          className={cn("cursor-pointer hover:bg-muted/40", esSeleccionada && "bg-primary/10")}
+                                                          onClick={() => {
+                                                              setFacturaSeleccionadaAbonoId(f.invoice);
+                                                              setMontoAbono(f.remaining.toFixed(2));
+                                                          }}
+                                                      >
+                                                          <TableCell className="text-center">
+                                                              <input 
+                                                                  type="radio" 
+                                                                  name="facturaAbono" 
+                                                                  checked={esSeleccionada}
+                                                                  onChange={() => {
+                                                                      setFacturaSeleccionadaAbonoId(f.invoice);
+                                                                      setMontoAbono(f.remaining.toFixed(2));
+                                                                  }}
+                                                                  className="cursor-pointer"
+                                                              />
+                                                          </TableCell>
+                                                          <TableCell className="font-mono font-medium text-xs">{f.invoice}</TableCell>
+                                                          <TableCell className="text-xs">
+                                                              <div className="flex items-center gap-1 text-muted-foreground">
+                                                                  <User className="h-3 w-3" />
+                                                                  <span>{f.sellerName || 'Joel Eliseo'}</span>
+                                                              </div>
+                                                          </TableCell>
+                                                          <TableCell className="text-xs">
+                                                              <Badge variant="outline" className="text-[10px]">T-{f.terminalId || '1'}</Badge>
+                                                          </TableCell>
+                                                          <TableCell className="text-xs">
+                                                              <span className={cn("text-[11px] font-medium flex items-center gap-1", diasInfo.esVencida ? "text-destructive" : "text-amber-600")}>
+                                                                  <Clock className="h-3 w-3" />
+                                                                  {diasInfo.texto}
+                                                              </span>
+                                                          </TableCell>
+                                                          <TableCell className="text-right font-mono font-bold text-xs text-destructive">
+                                                              Q{f.remaining.toFixed(2)}
+                                                          </TableCell>
+                                                      </TableRow>
+                                                  );
+                                              })
+                                          )}
+                                      </TableBody>
+                                  </Table>
+                              </div>
+                          </div>
+
+                          {/* Formulario de Pago */}
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t">
+                              <div className="space-y-1.5">
+                                  <div className="flex items-center justify-between">
+                                      <Label htmlFor="monto-abono" className="text-xs font-semibold">Monto a Abonar (Q)</Label>
+                                      <div className="flex gap-1.5">
+                                          <Button 
+                                              type="button" 
+                                              variant="outline" 
+                                              size="sm" 
+                                              className="h-6 text-[10px] px-2"
+                                              onClick={() => {
+                                                  if (facturaSeleccionadaAbonoId && facturaSeleccionadaAbonoId !== 'all') {
+                                                      const inv = facturasClienteActual.find(f => f.invoice === facturaSeleccionadaAbonoId);
+                                                      if (inv) setMontoAbono(inv.remaining.toFixed(2));
+                                                  } else {
+                                                      setMontoAbono(deudaTotalClienteActual.toFixed(2));
+                                                  }
+                                              }}
+                                          >
+                                              Total
+                                          </Button>
+                                          <Button 
+                                              type="button" 
+                                              variant="outline" 
+                                              size="sm" 
+                                              className="h-6 text-[10px] px-2"
+                                              onClick={() => {
+                                                  const base = (facturaSeleccionadaAbonoId && facturaSeleccionadaAbonoId !== 'all')
+                                                      ? (facturasClienteActual.find(f => f.invoice === facturaSeleccionadaAbonoId)?.remaining || 0)
+                                                      : deudaTotalClienteActual;
+                                                  setMontoAbono((base / 2).toFixed(2));
+                                              }}
+                                          >
+                                              50%
+                                          </Button>
+                                      </div>
+                                  </div>
+                                  <Input 
+                                      id="monto-abono" 
+                                      type="number" 
+                                      step="0.01"
+                                      value={montoAbono} 
+                                      onChange={(e) => setMontoAbono(e.target.value)} 
+                                      className="font-mono text-base font-bold" 
+                                      placeholder="0.00"
+                                  />
+                              </div>
+
+                              <div className="space-y-1.5">
+                                  <Label htmlFor="metodo-abono" className="text-xs font-semibold">Método de Pago</Label>
+                                  <Select value={detallesPago.metodo} onValueChange={(value) => setDetallesPago(prev => ({...prev, metodo: value}))}>
+                                      <SelectTrigger id="metodo-abono" className="text-sm">
+                                          <SelectValue placeholder="Seleccionar método..."/>
+                                      </SelectTrigger>
+                                      <SelectContent>
+                                          {metodosPago.map(metodo => (
+                                              <SelectItem key={metodo.id} value={metodo.id.toString()}>
+                                                  {metodo.name}
+                                              </SelectItem>
+                                          ))}
+                                      </SelectContent>
+                                  </Select>
+                              </div>
+
+                              {mostrarCampoDocumento && (
+                                  <div className="sm:col-span-2 space-y-1.5">
+                                      <Label htmlFor="documentNumber-abono" className="text-xs font-semibold">No. Documento / Referencia Bancaria</Label>
+                                      <Input
+                                          id="documentNumber-abono"
+                                          value={detallesPago.documentNumber}
+                                          onChange={(e) => setDetallesPago(prev => ({...prev, documentNumber: e.target.value}))}
+                                          placeholder="Ej: Depósito No. 981245, Cheque Banrural #5031"
+                                      />
+                                  </div>
+                              )}
+                          </div>
+                      </div>
+                  )}
                 </div>
-                <DialogFooter>
-                  <Button variant="secondary" onClick={() => setDialogoAbonoAbierto(false)}>Cancelar</Button>
-                  <Button onClick={handleConfirmBulkPayment}>Confirmar Abono</Button>
+
+                <DialogFooter className="pt-3 border-t shrink-0 flex items-center justify-between sm:justify-between w-full">
+                  <Button variant="secondary" onClick={() => setDialogoAbonoAbierto(false)}>
+                      Cancelar
+                  </Button>
+                  {clienteAbono && (
+                      <Button 
+                          onClick={handleConfirmBulkPayment}
+                          className="bg-primary font-semibold gap-2"
+                          disabled={!montoAbono || parseFloat(montoAbono) <= 0 || !detallesPago.metodo}
+                      >
+                          <Printer className="h-4 w-4" />
+                          Confirmar Abono y Emitir Recibo
+                      </Button>
+                  )}
                 </DialogFooter>
               </DialogContent>
             </Dialog>
@@ -1813,6 +2488,103 @@ export default function PaginaCajero() {
                     </RadioGroup>
                     <DialogFooter>
                         <Button onClick={finalizarProcesoCierre}>Confirmar Acción</Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+
+            {/* Modal de Previsualización e Impresión de Recibo de Caja */}
+            <Dialog open={isReceiptPreviewOpen} onOpenChange={setIsReceiptPreviewOpen}>
+                <DialogContent className="sm:max-w-md p-6">
+                    <DialogHeader className="pb-3 border-b">
+                        <DialogTitle className="flex items-center gap-2 text-lg font-bold">
+                            <Receipt className="h-5 w-5 text-emerald-600" />
+                            Comprobante de Caja Emitido
+                        </DialogTitle>
+                        <DialogDescription className="text-xs">
+                            Recibo oficial de cobro registrado en caja central.
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    {receiptData && (
+                        <div className="space-y-4 py-3 text-sm">
+                            <div className="p-3 rounded-xl bg-muted/30 border space-y-1.5 text-xs">
+                                <div className="flex justify-between">
+                                    <span className="text-muted-foreground">No. Recibo / Ref:</span>
+                                    <span className="font-mono font-bold text-foreground">{receiptData.payment.documentNumber}</span>
+                                </div>
+                                <div className="flex justify-between">
+                                    <span className="text-muted-foreground">Fecha:</span>
+                                    <span className="font-mono text-foreground">{receiptData.payment.date ? format(parseISO(receiptData.payment.date), 'dd/MM/yyyy HH:mm') : '-'}</span>
+                                </div>
+                                <div className="flex justify-between">
+                                    <span className="text-muted-foreground">Cliente:</span>
+                                    <span className="font-medium text-foreground">{receiptData.entity.name}</span>
+                                </div>
+                                <div className="flex justify-between">
+                                    <span className="text-muted-foreground">NIT:</span>
+                                    <span className="font-mono text-foreground">{receiptData.entity.nit || 'C/F'}</span>
+                                </div>
+                                <div className="flex justify-between">
+                                    <span className="text-muted-foreground">Caja / Terminal:</span>
+                                    <span className="text-foreground">{receiptData.branchInfo?.name || 'Matriz'} (T-{terminalSeleccionada || '1'})</span>
+                                </div>
+                                <div className="flex justify-between">
+                                    <span className="text-muted-foreground">Método de Pago:</span>
+                                    <Badge variant="outline" className="text-[10px]">{receiptData.payment.method}</Badge>
+                                </div>
+                            </div>
+
+                            <div className="p-4 rounded-xl border bg-emerald-500/10 border-emerald-500/30 text-center space-y-1">
+                                <span className="text-xs text-muted-foreground uppercase font-semibold">Monto Cobrado</span>
+                                <p className="text-3xl font-black font-mono text-emerald-600 dark:text-emerald-400">
+                                    Q{receiptData.payment.amount.toFixed(2)}
+                                </p>
+                            </div>
+
+                            {receiptData.balance && (
+                                <div className="grid grid-cols-2 gap-2 text-xs">
+                                    <div className="p-2.5 rounded-lg border bg-card text-center">
+                                        <span className="text-muted-foreground block text-[10px] uppercase">Saldo Anterior</span>
+                                        <span className="font-mono font-bold text-foreground">Q{receiptData.balance.previous.toFixed(2)}</span>
+                                    </div>
+                                    <div className="p-2.5 rounded-lg border bg-card text-center">
+                                        <span className="text-muted-foreground block text-[10px] uppercase">Nuevo Saldo</span>
+                                        <span className={cn("font-mono font-bold", receiptData.balance.new > 0 ? "text-destructive" : "text-emerald-600")}>
+                                            Q{receiptData.balance.new.toFixed(2)}
+                                        </span>
+                                    </div>
+                                </div>
+                            )}
+
+                            {receiptData.appliedTo && receiptData.appliedTo.length > 0 && (
+                                <div className="border rounded-lg p-2.5 space-y-1 bg-card text-xs">
+                                    <span className="font-semibold text-muted-foreground text-[10px] uppercase block">Aplicado a:</span>
+                                    {receiptData.appliedTo.map((item, idx) => (
+                                        <div key={idx} className="flex justify-between text-xs font-mono">
+                                            <span>Factura {item.id}</span>
+                                            <span className="font-bold text-emerald-600">Q{item.amount.toFixed(2)}</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    )}
+
+                    <DialogFooter className="pt-2 border-t flex sm:justify-between w-full">
+                        <Button variant="secondary" size="sm" onClick={() => setIsReceiptPreviewOpen(false)}>
+                            Cerrar
+                        </Button>
+                        <Button 
+                            size="sm" 
+                            className="gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                            onClick={() => {
+                                imprimirReciboActual();
+                            }}
+                        >
+                            <Printer className="h-4 w-4" />
+                            Imprimir Recibo de Caja
+                        </Button>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>

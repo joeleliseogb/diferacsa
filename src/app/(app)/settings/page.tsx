@@ -696,6 +696,53 @@ export default function SettingsPage() {
                       }
                     />
                   </div>
+
+                  {/* Emisión de Recibo de Caja y Comprobante de Cobro */}
+                  <div className="flex items-center justify-between p-2.5 rounded-lg border bg-muted/20">
+                    <div className="space-y-0.5 pr-2">
+                      <Label htmlFor="toggle-print-receipt" className="text-xs font-medium cursor-pointer">
+                        Imprimir Recibo de Caja al Registrar Cobro
+                      </Label>
+                      <p className="text-[11px] text-muted-foreground">
+                        Emite e imprime automáticamente el comprobante de caja con saldo anterior, abono y saldo restante al cobrar en ventanilla.
+                      </p>
+                    </div>
+                    <Switch
+                      id="toggle-print-receipt"
+                      checked={Boolean(settings.posSettings.printReceiptOnPayment ?? true)}
+                      disabled={!isAdmin}
+                      onCheckedChange={(checked) =>
+                        handleSettingsChange('posSettings', {
+                          ...settings.posSettings,
+                          printReceiptOnPayment: checked,
+                        })
+                      }
+                    />
+                  </div>
+
+                  <div className="p-2.5 rounded-lg border bg-muted/20 space-y-1.5">
+                    <Label className="text-xs font-medium">
+                      Formato de Impresión del Recibo de Cobro
+                    </Label>
+                    <Select
+                      value={settings.posSettings.receiptPrinterFormat || 'ticket_80mm'}
+                      disabled={!isAdmin}
+                      onValueChange={(val: 'ticket_80mm' | 'standard_pdf') =>
+                        handleSettingsChange('posSettings', {
+                          ...settings.posSettings,
+                          receiptPrinterFormat: val,
+                        })
+                      }
+                    >
+                      <SelectTrigger className="h-8 text-xs">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="ticket_80mm">Ticket Térmico (80mm)</SelectItem>
+                        <SelectItem value="standard_pdf">Comprobante de Caja Estándar (Carta / A4)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
                 </div>
               </div>
             </div>

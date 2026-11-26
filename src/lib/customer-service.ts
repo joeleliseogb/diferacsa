@@ -590,10 +590,13 @@ export async function getAllInvoices(): Promise<InvoiceWithCustomerAndBalance[]>
           ...invoice,
           customerId: customer.id,
           customerName: customer.name,
+          sellerName: invoice.sellerName || 'Joel Eliseo',
+          terminalId: invoice.terminalId || '1',
+          certifiedAt: invoice.certifiedAt,
+          felUuid: invoice.felUuid,
           remaining,
           status: invoice.status,
           branchId: invoice.branchId || 'branch-matriz',
-          terminalId: invoice.terminalId,
           payments: invoice.payments || [],
         });
       }
@@ -625,9 +628,12 @@ export async function getAllInvoices(): Promise<InvoiceWithCustomerAndBalance[]>
               paymentMethod: item.paymentMethod,
               customerId: item.customerId,
               customerName: item.customerName,
+              sellerName: item.cashierName || 'Joel Eliseo',
+              terminalId: item.terminalId || '1',
+              certifiedAt: item.certifiedAt,
+              felUuid: item.felUuid,
               remaining: typeof item.remaining === 'number' ? item.remaining : parseQ(item.remaining),
               branchId: item.branchId || 'branch-matriz',
-              terminalId: item.terminalId,
               payments: [],
             });
           }
@@ -644,21 +650,48 @@ export async function getAllInvoices(): Promise<InvoiceWithCustomerAndBalance[]>
 export async function certifyInvoice(customerId: string, invoiceId: string): Promise<void> {
     await ensureDataIsSeeded();
     
-    const customer = await getCustomer(customerId);
-    if (!customer) return;
+    let customer: Customer | undefined;
+    let invoiceIndex = -1;
 
-    const invoiceIndex = (customer.purchaseHistory || []).findIndex(p => p.invoice === invoiceId);
-    if (invoiceIndex === -1) return;
-    
+    // Buscar en memoria por factura exacta
+    for (const c of memoryCustomers) {
+      const idx = (c.purchaseHistory || []).findIndex(p => p.invoice === invoiceId);
+      if (idx !== -1) {
+        customer = c;
+        invoiceIndex = idx;
+        break;
+      }
+    }
+
+    if (!customer && customerId) {
+      const cust = await getCustomer(customerId);
+      if (cust && cust.purchaseHistory) {
+        const idx = cust.purchaseHistory.findIndex(p => p.invoice === invoiceId);
+        if (idx !== -1) {
+          customer = cust;
+          invoiceIndex = idx;
+        }
+      }
+    }
+
+    if (!customer || invoiceIndex === -1) {
+      throw new Error(`No se encontró la factura ${invoiceId} para certificar.`);
+    }
+
     const target = customer.purchaseHistory[invoiceIndex];
     if (target.status === 'Anulado') {
         throw new Error(`La factura ${invoiceId} está anulada y no se puede certificar.`);
     }
-    // Una factura ya pagada conserva su estado; solo las pendientes pasan a 'Certificado'.
-    if (target.status !== 'Pagado') {
+
+    target.certifiedAt = new Date().toISOString();
+    target.felUuid = target.felUuid || `SAT-${Math.random().toString(36).substring(2, 6).toUpperCase()}-${Date.now().toString(36).toUpperCase()}`;
+
+    // Si aún no estaba pagada, marcarla como Certificado
+    if (target.status !== 'Pagado' && target.status !== 'Pago Parcial') {
         target.status = 'Certificado';
     }
     
+    customer.purchaseHistory[invoiceIndex] = target;
     await saveCustomer(customer);
 }
 
@@ -720,14 +753,35 @@ export async function cancelInvoice(invoice: InvoiceWithCustomerAndBalance): Pro
 export async function registerPayment(customerId: string, invoiceId: string, paymentAmount: number, paymentMethod: string, documentNumber?: string): Promise<void> {
     await ensureDataIsSeeded();
     
-    let customer = await getCustomer(customerId);
-    if (!customer) {
-      customer = memoryCustomers.find(c => (c.purchaseHistory || []).some(p => p.invoice === invoiceId));
-    }
-    if (!customer) return;
+    // 1. Encontrar el cliente que contiene efectivamente esta factura
+    let customer: Customer | undefined;
+    let invoiceIndex = -1;
 
-    const invoiceIndex = (customer.purchaseHistory || []).findIndex(p => p.invoice === invoiceId);
-    if (invoiceIndex === -1) return;
+    // Buscar primero en memoria local por factura exacta (resuelve discrepancia de IDs)
+    for (const c of memoryCustomers) {
+      const idx = (c.purchaseHistory || []).findIndex(p => p.invoice === invoiceId);
+      if (idx !== -1) {
+        customer = c;
+        invoiceIndex = idx;
+        break;
+      }
+    }
+
+    if (!customer && customerId) {
+      const cust = await getCustomer(customerId);
+      if (cust && cust.purchaseHistory) {
+        const idx = cust.purchaseHistory.findIndex(p => p.invoice === invoiceId);
+        if (idx !== -1) {
+          customer = cust;
+          invoiceIndex = idx;
+        }
+      }
+    }
+
+    if (!customer || invoiceIndex === -1) {
+      console.warn(`No se encontró la factura ${invoiceId} para registrar el pago.`);
+      return;
+    }
 
     const invoice = customer.purchaseHistory[invoiceIndex];
 
@@ -764,9 +818,9 @@ export async function registerPayment(customerId: string, invoiceId: string, pay
     
     customer.purchaseHistory[invoiceIndex] = invoice;
     
-    if (customerId !== GENERAL_CUSTOMER.id) {
+    if (customer.id !== GENERAL_CUSTOMER.id) {
       const currentBalance = parseQ(customer.currentBalance);
-      customer.currentBalance = `Q${(currentBalance - paymentAmount).toFixed(2)}`;
+      customer.currentBalance = `Q${Math.max(0, currentBalance - paymentAmount).toFixed(2)}`;
     }
     
     await saveCustomer(customer);
@@ -787,8 +841,17 @@ export async function registerBulkPayment(customerId: string, totalPayment: numb
     await ensureDataIsSeeded();
     if (customerId === '0') throw new Error("Cannot apply bulk payment to default customer.");
 
-    const customer = await getCustomer(customerId);
+    let customer = memoryCustomers.find(c => c.id === customerId);
+    if (!customer) {
+      customer = await getCustomer(customerId);
+    }
     if (!customer) throw new Error("Customer not found.");
+
+    // Sincronizar purchaseHistory si viniera de SQLite
+    const memCust = memoryCustomers.find(m => m.id === customer!.id || m.nit === customer!.nit || m.name === customer!.name);
+    if (memCust && memCust.purchaseHistory && memCust.purchaseHistory.length > 0) {
+      customer.purchaseHistory = memCust.purchaseHistory;
+    }
 
     if (!(totalPayment > 0)) throw new Error('El monto del abono debe ser mayor que cero.');
     const originalBalance = parseQ(customer.currentBalance);
@@ -832,18 +895,22 @@ export async function registerBulkPayment(customerId: string, totalPayment: numb
         }
     }
     
-    const newBalance = originalBalance - totalPayment;
+    const newBalance = Math.max(0, originalBalance - totalPayment);
     customer.currentBalance = `Q${newBalance.toFixed(2)}`;
 
     await saveCustomer(customer);
     
-    const updatedCustomer = await getCustomer(customerId);
+    if (memCust && memCust !== customer) {
+      memCust.purchaseHistory = customer.purchaseHistory;
+      memCust.currentBalance = customer.currentBalance;
+      persistCustomers();
+    }
 
     return {
-        customer: updatedCustomer!,
+        customer,
         paymentApplied,
         originalBalance,
-        newBalance
+        newBalance,
     };
 }
 
