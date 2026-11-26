@@ -11,7 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Calculator, Users, Trash2, Save, PackagePlus, FilePlus, UserPlus, Wallet, Pencil, Check, ChevronsUpDown, History, Printer, HardHat, Info, Image as ImageIcon, LayoutGrid, List, FolderClock, Tag, CreditCard, Home, MapPin, Truck, Banknote, Building, Warehouse, HelpCircle, Terminal, ClipboardCheck, Loader2, ShoppingCart, Package, Flame, Copy, Store, Boxes, Search, Filter, FileText, Barcode, ShieldCheck, Hash, Bookmark, Clock, Lock, ShieldAlert, ArrowRight, Shuffle, Eye, EyeOff, Scale, Cloud, Sparkles, Zap, MoreVertical, ChevronDown } from "lucide-react";
+import { Calculator, Users, Trash2, Save, PackagePlus, FilePlus, UserPlus, Wallet, Pencil, Check, ChevronsUpDown, History, Printer, HardHat, Info, Image as ImageIcon, LayoutGrid, List, FolderClock, Tag, CreditCard, Home, MapPin, Truck, Banknote, Building, Warehouse, HelpCircle, Terminal, ClipboardCheck, Loader2, ShoppingCart, Package, Flame, Copy, Store, Boxes, Search, Filter, FileText, Barcode, ShieldCheck, Hash, Bookmark, Clock, Lock, ShieldAlert, ArrowRight, Shuffle, Eye, EyeOff, Scale, Cloud, Sparkles, Zap, MoreVertical, ChevronDown, AlertTriangle, KeyRound, CheckCircle2, ArrowRightLeft, Unlock } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import type { Customer, Order, Quote, Purchase, OrderProduct, QuoteProduct, Address, PaymentMethod, PriceTier, PurchaseProduct, ProductFamily, Tax, Reservation } from "@/lib/servicios";
@@ -38,7 +38,25 @@ import {
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { getParkedSales, saveParkedSale, deleteParkedSale, type ParkedSale, addCashRegisterMovement, sellStock, saveProduct, generateNewProductId, saveReservation, getProducts } from '@/lib/servicios';
+import { 
+  getParkedSales, 
+  saveParkedSale, 
+  deleteParkedSale, 
+  type ParkedSale, 
+  addCashRegisterMovement, 
+  sellStock, 
+  saveProduct, 
+  generateNewProductId, 
+  saveReservation, 
+  getProducts,
+  transferStock,
+  generateNewTransferId,
+  getSuppliers,
+  savePurchaseOrder,
+  generateNewPurchaseOrderId
+} from '@/lib/servicios';
+import type { StockTransfer } from '@/lib/product-service';
+import type { Supplier, PurchaseOrder } from '@/lib/supplier-data';
 import { isPast, parseISO, format, addDays } from "date-fns";
 import NewProductForm from "./new-product-form";
 import { PrintableReceipt, type ReceiptData } from "@/components/printable-receipt";
@@ -54,6 +72,7 @@ type CartItem = OrderProduct & {
   warehouseName: string;
   prices?: { tierId?: number; tierName: string; price: number }[];
   appliedTier?: 'Normal' | 'Mayorista' | 'Especial';
+  isNegativeStockAuthorized?: boolean;
 };
 type ProductView = 'grid' | 'list';
 
@@ -237,6 +256,48 @@ function TPVContent() {
   // Customer Reservations Modal State
   const [isCustomerReservationsOpen, setIsCustomerReservationsOpen] = useState(false);
 
+  // Suppliers state for PO generation from POS
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+
+  // Resolution modal state for out-of-stock items (Reglas de negocio Diferacsa)
+  const [stockResolutionState, setStockResolutionState] = useState<{
+    isOpen: boolean;
+    product: Product | null;
+    sku: string;
+    requestedQty: number;
+    availableStock: number;
+    warehouseId: string;
+    warehouseName: string;
+    source: 'add_to_cart' | 'update_qty';
+    pinInput: string;
+    isPinVerified: boolean;
+    pinError: string | null;
+    physicalStockInput: number;
+    selectedOriginWarehouseId: string;
+    transferQtyInput: number;
+    selectedSupplierId: string;
+    poQtyInput: number;
+    activeTab: 'transfers' | 'supervisor';
+  }>({
+    isOpen: false,
+    product: null,
+    sku: '',
+    requestedQty: 1,
+    availableStock: 0,
+    warehouseId: '1',
+    warehouseName: 'Bodega Central',
+    source: 'add_to_cart',
+    pinInput: '',
+    isPinVerified: false,
+    pinError: null,
+    physicalStockInput: 1,
+    selectedOriginWarehouseId: '',
+    transferQtyInput: 1,
+    selectedSupplierId: '1',
+    poQtyInput: 1,
+    activeTab: 'transfers',
+  });
+
 
   // Receipt Printing State
   const [receiptData, setReceiptData] = useState<ReceiptData | null>(null);
@@ -314,6 +375,9 @@ function TPVContent() {
       
       const paymentMethodsData = await getPaymentMethods();
       setPaymentMethods(paymentMethodsData);
+
+      const suppliersData = await getSuppliers();
+      setSuppliers(suppliersData);
 
       const savedView = localStorage.getItem('tpvProductView') as ProductView;
       if (savedView) {
@@ -644,6 +708,329 @@ function TPVContent() {
 
   const cartTotal = useMemo(() => cart.reduce((total, item) => total + item.price * item.qty, 0), [cart]);
 
+  // Helper para añadir directamente al carrito ignorando límites cuando hay sobreventa autorizada o ajuste
+  const applyDirectAddToCart = (
+    product: Product,
+    quantity: number,
+    warehouseId: string,
+    allowNegative: boolean = false
+  ) => {
+    const warehouse = warehouses.find(w => w.id.toString() === warehouseId);
+    if (!warehouse) return;
+
+    const sku = product.codes.find(c => c.type === 'SKU')?.value || product.codes?.[0]?.value || '';
+    const existingItemInCart = cart.find(item => item.sku === sku && item.warehouseId === warehouseId);
+    const price = getProductPriceForTier(product, activePriceTier);
+
+    if (existingItemInCart) {
+      setCart(cart.map(item =>
+        item.sku === sku && item.warehouseId === warehouseId
+          ? {
+              ...item,
+              qty: quantity,
+              price,
+              prices: product.prices,
+              isNegativeStockAuthorized: allowNegative || item.isNegativeStockAuthorized,
+            }
+          : item
+      ));
+    } else {
+      const newItem: CartItem = {
+        sku,
+        name: product.name,
+        qty: quantity,
+        qtyDelivered: 0,
+        price,
+        warehouseId,
+        warehouseName: warehouse.name,
+        prices: product.prices,
+        isNegativeStockAuthorized: allowNegative,
+      };
+      setCart(prevCart => [...prevCart, newItem]);
+    }
+  };
+
+  // Otras sucursales con stock para el producto actualmente en resolución
+  const otherWarehousesWithStock = useMemo(() => {
+    if (!stockResolutionState.product) return [];
+    const p = stockResolutionState.product;
+    return p.stock
+      .filter(s => s.warehouseId.toString() !== stockResolutionState.warehouseId && s.quantity > 0)
+      .map(s => {
+        const wh = warehouses.find(w => w.id === s.warehouseId);
+        return {
+          warehouseId: s.warehouseId.toString(),
+          warehouseName: wh?.name || s.warehouseName || `Almacén ${s.warehouseId}`,
+          quantity: s.quantity,
+        };
+      });
+  }, [stockResolutionState.product, stockResolutionState.warehouseId, warehouses]);
+
+  // Verificación de rol administrativo o de encargado
+  const isSupervisorOrAdmin = useMemo(() => {
+    const role = (user?.role || 'Admin').toLowerCase();
+    const isAdminUser = role.includes('admin') || role.includes('gerente general');
+    const isManagerUser = role.includes('gerente') || role.includes('encargado') || role.includes('jefe');
+
+    const authConfig = settings?.stockSettings?.negativeStockAuthorizationRole ?? 'manager_and_admin';
+    if (authConfig === 'admin_only') return isAdminUser;
+    if (authConfig === 'manager_and_admin') return isAdminUser || isManagerUser;
+    return false;
+  }, [user?.role, settings?.stockSettings?.negativeStockAuthorizationRole]);
+
+  // Si no se exige PIN y el usuario ya tiene rol de supervisor/admin, o si el PIN fue validado
+  const isSupervisorAuthorized = useMemo(() => {
+    const requirePin = settings?.stockSettings?.requireSupervisorPinForOverride ?? true;
+    if (stockResolutionState.isPinVerified) return true;
+    if (!requirePin && isSupervisorOrAdmin) return true;
+    return false;
+  }, [settings?.stockSettings?.requireSupervisorPinForOverride, stockResolutionState.isPinVerified, isSupervisorOrAdmin]);
+
+  const handleVerifySupervisorPin = () => {
+    const configuredPin = (settings?.stockSettings?.supervisorPin || '1234').trim();
+    if (stockResolutionState.pinInput.trim() === configuredPin) {
+      setStockResolutionState(prev => ({
+        ...prev,
+        isPinVerified: true,
+        pinError: null,
+      }));
+      toast({
+        title: "PIN Validado",
+        description: "Acciones de supervisor desbloqueadas.",
+      });
+    } else {
+      setStockResolutionState(prev => ({
+        ...prev,
+        pinError: "El PIN ingresado no es válido. Verifique en Ajustes > Control de Stock.",
+      }));
+    }
+  };
+
+  const handleQuickAuthorizeRole = () => {
+    if (isSupervisorOrAdmin) {
+      setStockResolutionState(prev => ({
+        ...prev,
+        isPinVerified: true,
+        pinError: null,
+      }));
+      toast({
+        title: "Sesión Autorizada",
+        description: `Autorizado por rol de usuario: ${user?.role || 'Administrador'}`,
+      });
+    }
+  };
+
+  const handleOpenStockResolutionModal = (
+    product: Product,
+    sku: string,
+    requestedQty: number,
+    availableStock: number,
+    warehouseId: string,
+    source: 'add_to_cart' | 'update_qty'
+  ) => {
+    const wh = warehouses.find(w => w.id.toString() === warehouseId);
+    const missingQty = Math.max(1, requestedQty - Math.max(0, availableStock));
+    const otherWh = product.stock.filter(s => s.warehouseId.toString() !== warehouseId && s.quantity > 0);
+    const firstOtherWh = otherWh[0];
+
+    const initialOriginWhId = firstOtherWh ? firstOtherWh.warehouseId.toString() : '';
+    const initialTransferQty = firstOtherWh ? Math.min(firstOtherWh.quantity, missingQty) : missingQty;
+    const initialTab = otherWh.length > 0 ? 'transfers' : 'supervisor';
+
+    setStockResolutionState({
+      isOpen: true,
+      product,
+      sku,
+      requestedQty,
+      availableStock: Math.max(0, availableStock),
+      warehouseId,
+      warehouseName: wh?.name || `Almacén ${warehouseId}`,
+      source,
+      pinInput: '',
+      isPinVerified: false,
+      pinError: null,
+      physicalStockInput: requestedQty,
+      selectedOriginWarehouseId: initialOriginWhId,
+      transferQtyInput: initialTransferQty,
+      selectedSupplierId: product.suppliers?.[0]?.id?.toString() || (suppliers[0]?.id || '1'),
+      poQtyInput: missingQty,
+      activeTab: initialTab,
+    });
+  };
+
+  const handleConfirmPhysicalStockAdjustment = async () => {
+    if (!stockResolutionState.product) return;
+    const prod = stockResolutionState.product;
+    const whId = stockResolutionState.warehouseId;
+    const confirmedQty = Math.max(1, Number(stockResolutionState.physicalStockInput) || 0);
+
+    const updatedStock = [...prod.stock];
+    const idx = updatedStock.findIndex(s => s.warehouseId.toString() === whId);
+    if (idx >= 0) {
+      updatedStock[idx] = { ...updatedStock[idx], quantity: confirmedQty };
+    } else {
+      const whInfo = warehouses.find(w => w.id.toString() === whId);
+      updatedStock.push({ warehouseId: Number(whId) || 1, warehouseName: whInfo?.name || 'Almacén', quantity: confirmedQty });
+    }
+
+    const updatedProduct: Product = { ...prod, stock: updatedStock };
+    await saveProduct(updatedProduct);
+
+    setProducts(prev => prev.map(p => p.id === updatedProduct.id ? updatedProduct : p));
+    applyDirectAddToCart(updatedProduct, stockResolutionState.requestedQty, whId);
+
+    toast({
+      title: "Inventario Físico Actualizado",
+      description: `Se constató stock real de ${confirmedQty} unidades en bodega para ${prod.name}. Se añadieron ${stockResolutionState.requestedQty} uds al carrito.`,
+    });
+
+    setStockResolutionState(prev => ({ ...prev, isOpen: false }));
+  };
+
+  const handleAuthorizeNegativeSale = () => {
+    if (!stockResolutionState.product) return;
+    const prod = stockResolutionState.product;
+    const whId = stockResolutionState.warehouseId;
+    const qty = stockResolutionState.requestedQty;
+
+    applyDirectAddToCart(prod, qty, whId, true /* allowNegative */);
+
+    toast({
+      title: "Venta sin Stock Autorizada",
+      description: `Autorizada la venta de ${qty} unidades de ${prod.name} con saldo negativo temporal.`,
+    });
+
+    setStockResolutionState(prev => ({ ...prev, isOpen: false }));
+  };
+
+  const handleCoordinateTransfer = async () => {
+    if (!stockResolutionState.product) return;
+    const prod = stockResolutionState.product;
+    const originWhId = stockResolutionState.selectedOriginWarehouseId;
+    const destWhId = stockResolutionState.warehouseId;
+    const qty = stockResolutionState.transferQtyInput;
+
+    if (!originWhId || originWhId === destWhId) {
+      toast({ title: "Error", description: "Selecciona una sucursal de origen distinta.", variant: "destructive" });
+      return;
+    }
+
+    const transferMode = settings?.stockSettings?.interBranchTransferMode || 'auto_reserve_transfer';
+
+    if (transferMode === 'auto_reserve_transfer') {
+      try {
+        const transferId = await generateNewTransferId();
+        const transferPayload: StockTransfer = {
+          id: transferId,
+          date: format(new Date(), 'yyyy-MM-dd'),
+          originWarehouseId: originWhId,
+          destinationWarehouseId: destWhId,
+          items: [{
+            sku: stockResolutionState.sku,
+            name: prod.name,
+            quantity: qty,
+          }],
+          status: 'Completado',
+          notes: `Traslado automático desde TPV para venta inmediata (Solicitado: ${stockResolutionState.requestedQty} uds)`,
+        };
+
+        await transferStock(transferPayload);
+        const updatedProducts = await getProducts();
+        setProducts(updatedProducts);
+
+        const updatedProd = updatedProducts.find(p => p.id === prod.id) || prod;
+        applyDirectAddToCart(updatedProd, stockResolutionState.requestedQty, destWhId);
+
+        toast({
+          title: "Traslado entre Tiendas Registrado",
+          description: `Comprobante ${transferId}: Trasladadas ${qty} unidades hacia este almacén. Producto añadido al carrito.`,
+        });
+
+        setStockResolutionState(prev => ({ ...prev, isOpen: false }));
+      } catch (err: any) {
+        toast({ title: "Error en Traslado", description: err.message || "No se pudo realizar el traslado.", variant: "destructive" });
+      }
+    } else if (transferMode === 'cross_docking_delivery') {
+      applyDirectAddToCart(prod, stockResolutionState.requestedQty, originWhId);
+      toast({
+        title: "Despacho Cruzado Asignado",
+        description: `El producto se despachará directamente desde la sucursal de origen para entrega al cliente.`,
+      });
+      setStockResolutionState(prev => ({ ...prev, isOpen: false }));
+    } else {
+      try {
+        const transferId = await generateNewTransferId();
+        const transferPayload: StockTransfer = {
+          id: transferId,
+          date: format(new Date(), 'yyyy-MM-dd'),
+          originWarehouseId: originWhId,
+          destinationWarehouseId: destWhId,
+          items: [{
+            sku: stockResolutionState.sku,
+            name: prod.name,
+            quantity: qty,
+          }],
+          status: 'Pendiente',
+          notes: `Solicitud de traslado pendiente de aprobación desde TPV`,
+        };
+        await transferStock(transferPayload);
+        toast({
+          title: "Solicitud de Traslado Creada",
+          description: `Solicitud ${transferId} generada. Pendiente de aprobación por encargado de bodega.`,
+        });
+        setStockResolutionState(prev => ({ ...prev, isOpen: false }));
+      } catch (err: any) {
+        toast({ title: "Error", description: err.message, variant: "destructive" });
+      }
+    }
+  };
+
+  const handleGeneratePurchaseOrderToSupplier = async () => {
+    if (!stockResolutionState.product) return;
+    const prod = stockResolutionState.product;
+    const supplierId = stockResolutionState.selectedSupplierId || '1';
+    const supplier = suppliers.find(s => s.id === supplierId) || suppliers[0];
+    const orderQty = Math.max(1, stockResolutionState.poQtyInput);
+
+    try {
+      const orderId = await generateNewPurchaseOrderId();
+      const primarySupplier = prod.suppliers?.find(s => s.isPrimary) || prod.suppliers?.[0];
+      const cost = primarySupplier?.cost || 0;
+      const total = (cost * orderQty).toFixed(2);
+
+      const newOrder: PurchaseOrder = {
+        order: orderId,
+        date: format(new Date(), 'yyyy-MM-dd'),
+        total: `Q${total}`,
+        status: 'Pendiente',
+        products: [{
+          sku: stockResolutionState.sku,
+          name: prod.name,
+          qty: orderQty,
+          cost,
+        }],
+      };
+
+      await savePurchaseOrder(supplier?.id || '1', newOrder);
+
+      toast({
+        title: "Orden de Compra Generada",
+        description: `Orden ${orderId} creada exitosamente para el proveedor ${supplier?.name || 'Proveedor'} (${orderQty} unidades).`,
+      });
+
+      setStockResolutionState(prev => ({ ...prev, isOpen: false }));
+    } catch (err: any) {
+      toast({ title: "Error", description: err.message || "No se pudo generar la orden de compra.", variant: "destructive" });
+    }
+  };
+
+  const handleOpenReservationFromStock = () => {
+    if (!stockResolutionState.product) return;
+    const prod = stockResolutionState.product;
+    setStockResolutionState(prev => ({ ...prev, isOpen: false }));
+    handleOpenReservationModal(prod, { stopPropagation: () => {} } as React.MouseEvent);
+  };
+
   const handleAddToCart = (product: Product, quantityToAdd = 1) => {
     const sku = product.codes.find(c => c.type === 'SKU')?.value;
     if (!sku) {
@@ -660,30 +1047,18 @@ function TPVContent() {
     const stockInSelectedWarehouse = product.stock.find(s => s.warehouseId.toString() === selectedWarehouseId)?.quantity || 0;
     const availableForSale = stockInSelectedWarehouse - (product.reservedStock || 0);
 
-    if (availableForSale <= 0 && !product.isService) {
-        const totalStock = product.stock.reduce((sum, s) => sum + s.quantity, 0);
-        if (totalStock > 0) {
-            toast({ title: "Sin Stock Disponible", description: `No hay stock libre en ${warehouse.name}. Hay ${totalStock} unidades en total (${product.reservedStock || 0} reservadas).`, variant: 'destructive' });
-        } else {
-            toast({ title: "Producto Agotado", description: `${product.name} no tiene stock.`, variant: 'destructive' });
-            if (selectedCustomer.id !== '0') {
-                 setTimeout(() => {
-                    handleOpenReservationModal(product, { stopPropagation: () => {} } as React.MouseEvent);
-                }, 100);
-            }
-        }
-        return;
-    }
-
     const existingItemInCart = cart.find(item => item.sku === sku && item.warehouseId === selectedWarehouseId);
     const currentQtyInCart = existingItemInCart?.qty || 0;
-    const finalQuantity = product.isService ? currentQtyInCart + quantityToAdd : Math.min(availableForSale, currentQtyInCart + quantityToAdd);
-    const addedQty = finalQuantity - currentQtyInCart;
+    const requestedTotalQty = currentQtyInCart + quantityToAdd;
 
-    if (addedQty <= 0 && !product.isService) {
-        toast({ title: "Límite de Stock", description: `No hay más stock disponible en ${warehouse.name}.`, variant: "destructive" });
+    // Si excede el stock disponible en esta tienda y no es servicio ni venta negativa pre-autorizada:
+    if (!product.isService && requestedTotalQty > availableForSale && !existingItemInCart?.isNegativeStockAuthorized) {
+        handleOpenStockResolutionModal(product, sku, requestedTotalQty, availableForSale, selectedWarehouseId, 'add_to_cart');
         return;
     }
+
+    const finalQuantity = requestedTotalQty;
+    const addedQty = quantityToAdd;
 
     const price = getProductPriceForTier(product, activePriceTier);
 
@@ -701,13 +1076,6 @@ function TPVContent() {
             prices: product.prices,
         };
         setCart(prevCart => [...prevCart, newItem]);
-    }
-
-    if (!product.isService && finalQuantity < (currentQtyInCart + quantityToAdd)) {
-        toast({
-            title: "Stock limitado",
-            description: `Solo se pudieron añadir ${addedQty} unidades. Stock máximo disponible alcanzado en este almacén.`,
-        });
     }
 
     setTimeout(() => {
@@ -999,9 +1367,10 @@ function TPVContent() {
 
         if (product && !product.isService) {
             const stockAtWarehouse = (product.stock.find(s => s.warehouseId.toString() === warehouseId)?.quantity || 0) - (product.reservedStock || 0);
-            if (newQuantity > stockAtWarehouse) {
-                toast({ title: "Stock insuficiente", description: `Máximo ${stockAtWarehouse} unidades disponibles en este almacén.`, variant: "destructive" });
-                newQuantity = stockAtWarehouse;
+            const cartItem = cart.find(item => item.sku === sku && item.warehouseId === warehouseId);
+            if (newQuantity > stockAtWarehouse && !cartItem?.isNegativeStockAuthorized) {
+                handleOpenStockResolutionModal(product, sku, newQuantity, stockAtWarehouse, warehouseId, 'update_qty');
+                return;
             }
         }
         setCart(cart.map(item => (item.sku === sku && item.warehouseId === warehouseId) ? { ...item, qty: newQuantity } : item));
@@ -3520,6 +3889,417 @@ function TPVContent() {
                     <Button onClick={handleConfirmReservation}>Confirmar</Button>
                 </DialogFooter>
             </DialogContent>
+      </Dialog>
+
+      {/* Dialog de Resolución de Stock Insuficiente, Traslados y Autorización de Supervisor (Reglas Diferacsa) */}
+      <Dialog 
+        open={stockResolutionState.isOpen} 
+        onOpenChange={(open) => setStockResolutionState(prev => ({ ...prev, isOpen: open }))}
+      >
+        <DialogContent className="sm:max-w-2xl max-h-[92vh] flex flex-col p-6 overflow-hidden">
+          <DialogHeader className="border-b pb-3 shrink-0">
+            <div className="flex items-center gap-2.5">
+              <div className="p-2 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <div>
+                <DialogTitle className="text-lg font-bold text-foreground">
+                  Resolución de Inventario Insuficiente
+                </DialogTitle>
+                <DialogDescription className="text-xs text-muted-foreground mt-0.5">
+                  Coordinación de traslados entre sucursales y permisos de supervisor para venta o ajuste
+                </DialogDescription>
+              </div>
+            </div>
+          </DialogHeader>
+
+          <div className="flex-1 overflow-y-auto pr-1 py-3 space-y-4">
+            {/* Tarjeta de Resumen del Producto y Existencia */}
+            <div className="bg-muted/40 p-3.5 rounded-xl border space-y-2.5 text-xs">
+              <div className="flex justify-between items-start gap-2">
+                <div className="min-w-0">
+                  <p className="font-bold text-sm text-foreground truncate">
+                    {stockResolutionState.product?.name}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground font-mono mt-0.5">
+                    SKU: {stockResolutionState.sku}
+                  </p>
+                </div>
+                <Badge variant="outline" className="text-[11px] font-semibold shrink-0">
+                  {stockResolutionState.warehouseName}
+                </Badge>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 pt-2 border-t text-xs">
+                <div className="bg-background/80 p-2 rounded-lg border">
+                  <span className="text-muted-foreground block text-[10px] uppercase font-bold tracking-wider">Solicitado</span>
+                  <span className="font-black text-foreground text-base">{stockResolutionState.requestedQty} uds</span>
+                </div>
+                <div className="bg-background/80 p-2 rounded-lg border">
+                  <span className="text-muted-foreground block text-[10px] uppercase font-bold tracking-wider">Disponible Aquí</span>
+                  <span className="font-black text-foreground text-base">{stockResolutionState.availableStock} uds</span>
+                </div>
+                <div className="bg-destructive/10 p-2 rounded-lg border border-destructive/20">
+                  <span className="text-destructive block text-[10px] uppercase font-bold tracking-wider">Faltante</span>
+                  <span className="font-black text-destructive text-base">
+                    {Math.max(1, stockResolutionState.requestedQty - stockResolutionState.availableStock)} uds
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Pestañas de Solución: Traslado entre Sucursales vs Autorización de Supervisor */}
+            <Tabs 
+              value={stockResolutionState.activeTab} 
+              onValueChange={(val: any) => setStockResolutionState(prev => ({ ...prev, activeTab: val }))}
+              className="w-full"
+            >
+              <TabsList className="grid grid-cols-2 w-full">
+                <TabsTrigger value="transfers" className="text-xs gap-1.5">
+                  <Store className="h-3.5 w-3.5" />
+                  Traslado entre Sucursales ({otherWarehousesWithStock.length})
+                </TabsTrigger>
+                <TabsTrigger value="supervisor" className="text-xs gap-1.5">
+                  <ShieldAlert className="h-3.5 w-3.5" />
+                  Autorización de Supervisor
+                </TabsTrigger>
+              </TabsList>
+
+              {/* Contenido Pestaña 1: Traslados de Mercadería entre Tiendas */}
+              <TabsContent value="transfers" className="space-y-3 pt-3">
+                {otherWarehousesWithStock.length > 0 ? (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between text-xs text-muted-foreground">
+                      <span>Sucursales con stock disponible:</span>
+                      <Badge variant="secondary" className="text-[10px]">
+                        Regla: {settings?.stockSettings?.interBranchTransferMode === 'cross_docking_delivery'
+                          ? 'Despacho Cruzado'
+                          : settings?.stockSettings?.interBranchTransferMode === 'manual_approval'
+                            ? 'Aprobación Manual'
+                            : 'Traslado Automático Inmediato'}
+                      </Badge>
+                    </div>
+
+                    <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                      {otherWarehousesWithStock.map((wh) => {
+                        const isSelected = stockResolutionState.selectedOriginWarehouseId === wh.warehouseId;
+                        return (
+                          <div 
+                            key={wh.warehouseId}
+                            onClick={() => {
+                              setStockResolutionState(prev => ({
+                                ...prev,
+                                selectedOriginWarehouseId: wh.warehouseId,
+                                transferQtyInput: Math.min(wh.quantity, Math.max(1, prev.requestedQty - prev.availableStock))
+                              }));
+                            }}
+                            className={cn(
+                              "flex items-center justify-between p-3 rounded-xl border cursor-pointer transition-all",
+                              isSelected 
+                                ? "border-primary bg-primary/5 ring-1 ring-primary/20" 
+                                : "bg-card hover:border-primary/40"
+                            )}
+                          >
+                            <div className="space-y-0.5">
+                              <p className="font-bold text-xs text-foreground flex items-center gap-1.5">
+                                <Building className="h-3.5 w-3.5 text-muted-foreground" />
+                                {wh.warehouseName}
+                              </p>
+                              <p className="text-[11px] text-emerald-600 font-semibold">
+                                {wh.quantity} unidades disponibles
+                              </p>
+                            </div>
+                            <Button 
+                              size="sm" 
+                              variant={isSelected ? "default" : "outline"}
+                              className="h-7 text-xs gap-1"
+                            >
+                              <ArrowRightLeft className="h-3 w-3" />
+                              {isSelected ? 'Seleccionado' : 'Seleccionar'}
+                            </Button>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {stockResolutionState.selectedOriginWarehouseId && (
+                      <div className="p-3.5 bg-muted/30 border rounded-xl space-y-3">
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <Label className="text-xs font-bold text-foreground">Cantidad a trasladar:</Label>
+                            <p className="text-[10px] text-muted-foreground">
+                              Desde {otherWarehousesWithStock.find(w => w.warehouseId === stockResolutionState.selectedOriginWarehouseId)?.warehouseName}
+                            </p>
+                          </div>
+                          <Input
+                            type="number"
+                            min="1"
+                            className="w-24 h-8 text-xs font-bold text-center"
+                            value={stockResolutionState.transferQtyInput}
+                            onChange={(e) => setStockResolutionState(prev => ({ 
+                              ...prev, 
+                              transferQtyInput: Math.max(1, parseInt(e.target.value) || 1) 
+                            }))}
+                          />
+                        </div>
+                        <Button
+                          className="w-full h-9 text-xs font-semibold gap-2"
+                          onClick={handleCoordinateTransfer}
+                          disabled={!settings?.stockSettings?.allowInterBranchTransfersFromPos}
+                        >
+                          <Truck className="h-4 w-4" />
+                          {settings?.stockSettings?.interBranchTransferMode === 'cross_docking_delivery'
+                            ? 'Coordinar Despacho Cruzado desde Sucursal de Origen'
+                            : settings?.stockSettings?.interBranchTransferMode === 'manual_approval'
+                              ? 'Generar Solicitud de Traslado Pendiente'
+                              : 'Registrar Traslado Inmediato y Agregar al Carrito'}
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="p-6 text-center space-y-2.5 border border-dashed rounded-xl bg-card">
+                    <Boxes className="h-9 w-9 text-muted-foreground/60 mx-auto" />
+                    <p className="text-sm font-bold text-foreground">Sin Stock en Otras Sucursales</p>
+                    <p className="text-xs text-muted-foreground max-w-sm mx-auto">
+                      Ninguna otra tienda o bodega tiene existencia registrada para este producto. Pase a la pestaña de supervisor para actualizar inventario o pedir al proveedor.
+                    </p>
+                    <Button 
+                      variant="outline" 
+                      size="sm" 
+                      className="text-xs mt-2 gap-1.5"
+                      onClick={() => setStockResolutionState(prev => ({ ...prev, activeTab: 'supervisor' }))}
+                    >
+                      <ShieldAlert className="h-3.5 w-3.5" />
+                      Ir a Autorización de Supervisor
+                    </Button>
+                  </div>
+                )}
+              </TabsContent>
+
+              {/* Contenido Pestaña 2: Autorización de Encargado o Administrador */}
+              <TabsContent value="supervisor" className="space-y-3 pt-3">
+                {!isSupervisorAuthorized ? (
+                  <div className="p-4 border rounded-xl bg-card space-y-3.5">
+                    <div className="flex items-start gap-3">
+                      <div className="p-2 rounded-xl bg-primary/10 text-primary shrink-0">
+                        <Lock className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <h4 className="text-sm font-bold text-foreground">Permiso de Supervisor Requerido</h4>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          {settings?.stockSettings?.negativeStockAuthorizationRole === 'admin_only'
+                            ? 'Solo el Administrador puede conceder vender sin stock o ajustar inventario real.'
+                            : 'Solo el Encargado de la tienda o Administrador puede conceder vender sin stock o ajustar inventario real.'}
+                        </p>
+                      </div>
+                    </div>
+
+                    {isSupervisorOrAdmin && (
+                      <div className="pt-1">
+                        <Button 
+                          variant="outline" 
+                          size="sm" 
+                          className="w-full text-xs font-semibold gap-1.5 border-emerald-500/40 text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400"
+                          onClick={handleQuickAuthorizeRole}
+                        >
+                          <ShieldCheck className="h-4 w-4 text-emerald-600" />
+                          Autorizar con sesión activa de {user?.name || 'Usuario'} ({user?.role || 'Admin'})
+                        </Button>
+                      </div>
+                    )}
+
+                    <div className="space-y-2 pt-2 border-t">
+                      <Label className="text-xs font-semibold text-foreground">PIN de Supervisor / Encargado:</Label>
+                      <div className="flex gap-2">
+                        <Input
+                          type="password"
+                          placeholder="Ingrese PIN de supervisor (ej. 1234)"
+                          className="h-9 text-xs"
+                          value={stockResolutionState.pinInput}
+                          onChange={(e) => setStockResolutionState(prev => ({ ...prev, pinInput: e.target.value, pinError: null }))}
+                          onKeyDown={(e) => { if (e.key === 'Enter') handleVerifySupervisorPin(); }}
+                        />
+                        <Button size="sm" className="h-9 text-xs px-4 gap-1.5" onClick={handleVerifySupervisorPin}>
+                          <KeyRound className="h-3.5 w-3.5" />
+                          Validar
+                        </Button>
+                      </div>
+                      {stockResolutionState.pinError && (
+                        <p className="text-xs text-destructive font-medium">{stockResolutionState.pinError}</p>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-500/30 text-emerald-800 dark:text-emerald-300">
+                      <div className="flex items-center gap-2 text-xs font-semibold">
+                        <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                        <span>Permisos concedidos: {user?.name || 'Supervisor'} ({user?.role || 'Admin'})</span>
+                      </div>
+                      <Badge variant="outline" className="text-[10px] bg-background border-emerald-500/40 text-emerald-600 font-bold">
+                        AUTORIZADO
+                      </Badge>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-2.5 max-h-[300px] overflow-y-auto pr-1">
+                      {/* 1. Actualizar inventario físico real en bodega */}
+                      {settings?.stockSettings?.allowQuickStockAdjustmentFromPos !== false && (
+                        <div className="p-3 border rounded-xl bg-card hover:border-primary/40 transition-colors space-y-2">
+                          <div>
+                            <p className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                              <PackagePlus className="h-3.5 w-3.5 text-primary" />
+                              1. Confirmar Existencia Física en Bodega y Actualizar Inventario
+                            </p>
+                            <p className="text-[11px] text-muted-foreground mt-0.5">
+                              Si el vendedor constató en bodega que hay producto en físico, actualiza el stock real de inmediato y agrégalo al carrito.
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2 pt-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-[11px] text-muted-foreground whitespace-nowrap">Stock real verificado:</span>
+                              <Input
+                                type="number"
+                                min="1"
+                                className="w-20 h-7 text-xs font-bold text-center"
+                                value={stockResolutionState.physicalStockInput}
+                                onChange={(e) => setStockResolutionState(prev => ({ 
+                                  ...prev, 
+                                  physicalStockInput: Math.max(1, parseInt(e.target.value) || 1) 
+                                }))}
+                              />
+                            </div>
+                            <Button 
+                              size="sm" 
+                              className="h-7 text-xs flex-1 gap-1"
+                              onClick={handleConfirmPhysicalStockAdjustment}
+                            >
+                              <Check className="h-3 w-3" />
+                              Actualizar y Agregar al Carrito
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* 2. Vender sin stock / saldo negativo */}
+                      {settings?.stockSettings?.allowNegativeStock !== false && (
+                        <div className="p-3 border rounded-xl bg-card hover:border-amber-500/40 transition-colors space-y-2">
+                          <div>
+                            <p className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                              <AlertTriangle className="h-3.5 w-3.5 text-amber-500" />
+                              2. Vender sin Stock (Permitir Saldo Negativo)
+                            </p>
+                            <p className="text-[11px] text-muted-foreground mt-0.5">
+                              Permite vender las {stockResolutionState.requestedQty} unidades solicitadas con saldo negativo temporal hasta el próximo ingreso.
+                            </p>
+                          </div>
+                          <Button 
+                            size="sm" 
+                            variant="outline"
+                            className="w-full h-8 text-xs font-semibold border-amber-500/40 text-amber-700 hover:bg-amber-50 dark:text-amber-400 gap-1.5"
+                            onClick={handleAuthorizeNegativeSale}
+                          >
+                            <Unlock className="h-3.5 w-3.5" />
+                            Autorizar Venta sin Stock ({stockResolutionState.requestedQty} uds)
+                          </Button>
+                        </div>
+                      )}
+
+                      {/* 3. Pedir al proveedor / generar orden de compra */}
+                      {settings?.stockSettings?.allowPurchaseOrderFromPos !== false && (
+                        <div className="p-3 border rounded-xl bg-card hover:border-blue-500/40 transition-colors space-y-2">
+                          <div>
+                            <p className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                              <FileText className="h-3.5 w-3.5 text-blue-500" />
+                              3. Pedir al Proveedor (Generar Orden de Compra / Requisición)
+                            </p>
+                            <p className="text-[11px] text-muted-foreground mt-0.5">
+                              Genera una orden de compra o requisición para compras y abastecimiento de este producto.
+                            </p>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2 pt-1">
+                            <div>
+                              <Label className="text-[10px] text-muted-foreground">Proveedor:</Label>
+                              <Select
+                                value={stockResolutionState.selectedSupplierId}
+                                onValueChange={(val) => setStockResolutionState(prev => ({ ...prev, selectedSupplierId: val }))}
+                              >
+                                <SelectTrigger className="h-7 text-xs">
+                                  <SelectValue placeholder="Seleccionar" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {suppliers.map(s => (
+                                    <SelectItem key={s.id} value={s.id} className="text-xs">
+                                      {s.name}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </div>
+                            <div>
+                              <Label className="text-[10px] text-muted-foreground">Cantidad a pedir:</Label>
+                              <Input
+                                type="number"
+                                min="1"
+                                className="h-7 text-xs font-bold text-center"
+                                value={stockResolutionState.poQtyInput}
+                                onChange={(e) => setStockResolutionState(prev => ({ 
+                                  ...prev, 
+                                  poQtyInput: Math.max(1, parseInt(e.target.value) || 1) 
+                                }))}
+                              />
+                            </div>
+                          </div>
+                          <Button 
+                            size="sm" 
+                            variant="secondary"
+                            className="w-full h-8 text-xs font-semibold gap-1.5"
+                            onClick={handleGeneratePurchaseOrderToSupplier}
+                          >
+                            <FileText className="h-3.5 w-3.5" />
+                            Generar Orden de Compra a Proveedor
+                          </Button>
+                        </div>
+                      )}
+
+                      {/* 4. Apartado / Reserva para cliente */}
+                      {settings?.stockSettings?.allowCustomerReservationFromPos !== false && selectedCustomer.id !== '0' && (
+                        <div className="p-3 border rounded-xl bg-card hover:border-primary/40 transition-colors flex items-center justify-between">
+                          <div>
+                            <p className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                              <Bookmark className="h-3.5 w-3.5 text-primary" />
+                              4. Generar Apartado / Encargo
+                            </p>
+                            <p className="text-[11px] text-muted-foreground">
+                              Registra un encargo para el cliente {selectedCustomer.name}.
+                            </p>
+                          </div>
+                          <Button size="sm" variant="outline" className="h-8 text-xs" onClick={handleOpenReservationFromStock}>
+                            Crear Apartado
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </TabsContent>
+            </Tabs>
+          </div>
+
+          <DialogFooter className="border-t pt-3 flex justify-between sm:justify-between items-center w-full shrink-0">
+            <Button 
+              variant="ghost" 
+              size="sm" 
+              className="text-xs"
+              onClick={() => setStockResolutionState(prev => ({ ...prev, isOpen: false }))}
+            >
+              Cerrar
+            </Button>
+            <span className="text-[11px] text-muted-foreground font-medium">
+              Diferacsa POS • Control de Inventarios
+            </span>
+          </DialogFooter>
+        </DialogContent>
       </Dialog>
     </>
   );

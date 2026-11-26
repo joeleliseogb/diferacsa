@@ -82,6 +82,19 @@ export type PosSettings = {
   checkoutWorkflow: 'ask' | 'direct_cash' | 'direct_pending';
 };
 
+export type StockControlSettings = {
+  allowNegativeStock: boolean;
+  negativeStockAuthorizationRole: 'admin_only' | 'manager_and_admin' | 'nobody';
+  requireSupervisorPinForOverride: boolean;
+  supervisorPin: string;
+  allowQuickStockAdjustmentFromPos: boolean;
+  allowPurchaseOrderFromPos: boolean;
+  allowCustomerReservationFromPos: boolean;
+  allowInterBranchTransfersFromPos: boolean;
+  interBranchTransferMode: 'auto_reserve_transfer' | 'cross_docking_delivery' | 'manual_approval';
+  defaultTransferLeadTimeDays: number;
+};
+
 export interface Settings {
   companyInfo: CompanyInfo;
   branches: Branch[];
@@ -94,6 +107,7 @@ export interface Settings {
   productFamilies: ProductFamily[];
   drivers: Driver[];
   posSettings: PosSettings;
+  stockSettings?: StockControlSettings;
   cashRegisterWorkflow: 'flexible' | 'strict';
   permissionsByRole: Record<UserRole, Permission[]>;
   showDashboardAssistant: boolean;
@@ -207,6 +221,18 @@ const initialSettings: Settings = {
     allowIndividualItemPriceTierChange: true,
     checkoutWorkflow: 'ask',
   },
+  stockSettings: {
+    allowNegativeStock: true,
+    negativeStockAuthorizationRole: 'manager_and_admin',
+    requireSupervisorPinForOverride: true,
+    supervisorPin: '1234',
+    allowQuickStockAdjustmentFromPos: true,
+    allowPurchaseOrderFromPos: true,
+    allowCustomerReservationFromPos: true,
+    allowInterBranchTransfersFromPos: true,
+    interBranchTransferMode: 'auto_reserve_transfer',
+    defaultTransferLeadTimeDays: 1,
+  },
   cashRegisterWorkflow: 'flexible',
   permissionsByRole: initialPermissions,
   showDashboardAssistant: false,
@@ -247,6 +273,21 @@ function sanitizeSettings(settings: Settings): Settings {
     }
   } else {
     settings.posSettings = JSON.parse(JSON.stringify(initialSettings.posSettings));
+  }
+
+  if (settings.stockSettings) {
+    if (settings.stockSettings.allowNegativeStock === undefined) settings.stockSettings.allowNegativeStock = true;
+    if (!settings.stockSettings.negativeStockAuthorizationRole) settings.stockSettings.negativeStockAuthorizationRole = 'manager_and_admin';
+    if (settings.stockSettings.requireSupervisorPinForOverride === undefined) settings.stockSettings.requireSupervisorPinForOverride = true;
+    if (!settings.stockSettings.supervisorPin) settings.stockSettings.supervisorPin = '1234';
+    if (settings.stockSettings.allowQuickStockAdjustmentFromPos === undefined) settings.stockSettings.allowQuickStockAdjustmentFromPos = true;
+    if (settings.stockSettings.allowPurchaseOrderFromPos === undefined) settings.stockSettings.allowPurchaseOrderFromPos = true;
+    if (settings.stockSettings.allowCustomerReservationFromPos === undefined) settings.stockSettings.allowCustomerReservationFromPos = true;
+    if (settings.stockSettings.allowInterBranchTransfersFromPos === undefined) settings.stockSettings.allowInterBranchTransfersFromPos = true;
+    if (!settings.stockSettings.interBranchTransferMode) settings.stockSettings.interBranchTransferMode = 'auto_reserve_transfer';
+    if (!settings.stockSettings.defaultTransferLeadTimeDays) settings.stockSettings.defaultTransferLeadTimeDays = 1;
+  } else {
+    settings.stockSettings = JSON.parse(JSON.stringify(initialSettings.stockSettings));
   }
 
   return settings;

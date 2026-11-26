@@ -9,7 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { PlusCircle, Pencil, Trash2, UploadCloud, ImageIcon, User, Share2, Workflow, Banknote, ShieldCheck, Sparkles, Tag, Lock } from "lucide-react";
+import { PlusCircle, Pencil, Trash2, UploadCloud, ImageIcon, User, Share2, Workflow, Banknote, ShieldCheck, Sparkles, Tag, Lock, Boxes, Truck, AlertTriangle } from "lucide-react";
 import { useAuth } from '@/context/auth-context';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -22,7 +22,7 @@ import {
 } from "@/components/ui/select"
 import { getSettings, saveSettings } from '@/lib/servicios';
 import { allPermissions, getPermissionsForRole, type Permission } from '@/lib/auth-service';
-import type { CompanyInfo, Branch, PriceTier, DocumentSeries, PosTerminal, Warehouse, PaymentMethod, Tax, ProductFamily, Driver, PosSettings, Settings } from '@/lib/settings-service';
+import type { CompanyInfo, Branch, PriceTier, DocumentSeries, PosTerminal, Warehouse, PaymentMethod, Tax, ProductFamily, Driver, PosSettings, Settings, StockControlSettings } from '@/lib/settings-service';
 import { useToast } from '@/hooks/use-toast';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Switch } from '@/components/ui/switch';
@@ -703,6 +703,282 @@ export default function SettingsPage() {
            <CardFooter className="border-t px-6 py-4">
             <Button onClick={handleSaveAllSettings}>Guardar Cambios</Button>
          </CardFooter>
+      </Card>
+
+      {/* Tarjeta de Control de Stock, Traslados y Ventas sin Inventario */}
+      <Card>
+          <CardHeader>
+              <div className="flex items-center justify-between">
+                <div>
+                  <CardTitle className="flex items-center gap-2">
+                    <Boxes className="h-5 w-5 text-primary" />
+                    Control de Stock, Traslados y Ventas sin Inventario
+                  </CardTitle>
+                  <CardDescription>
+                    Establece las reglas comerciales cuando un producto no tiene existencias suficientes en mostrador o en la empresa.
+                  </CardDescription>
+                </div>
+                {!isAdmin && (
+                  <div className="flex items-center gap-1.5 text-xs text-amber-600 bg-amber-50 dark:bg-amber-950/40 px-2.5 py-1 rounded-md border border-amber-200">
+                    <Lock className="h-3.5 w-3.5" />
+                    Solo lectura (Requiere rol Administrador)
+                  </div>
+                )}
+              </div>
+          </CardHeader>
+          <CardContent className="space-y-6">
+            {/* Sección 1: Reglas cuando NO hay stock suficiente ni siquiera en todas las tiendas */}
+            <div className="space-y-4">
+              <div>
+                <Label className="text-sm font-bold text-foreground">
+                  1. Reglas para Productos sin Stock Global (Agotados en Todas las Tiendas)
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  Define qué acciones se permiten y qué rol debe autorizar cuando el inventario del sistema es insuficiente en toda la empresa.
+                </p>
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-4">
+                {/* Permitir Venta en Negativo / Sin Stock */}
+                <div className="flex items-center justify-between p-3 rounded-lg border bg-muted/20">
+                  <div className="space-y-0.5 pr-2">
+                    <Label htmlFor="toggle-negative-stock" className="text-xs font-semibold cursor-pointer">
+                      Permitir Vender sin Stock (Sobreventa)
+                    </Label>
+                    <p className="text-[11px] text-muted-foreground">
+                      Habilita conceder la venta en negativo si el cliente necesita el producto con urgencia.
+                    </p>
+                  </div>
+                  <Switch
+                    id="toggle-negative-stock"
+                    checked={Boolean(settings.stockSettings?.allowNegativeStock ?? true)}
+                    disabled={!isAdmin}
+                    onCheckedChange={(checked) =>
+                      handleSettingsChange('stockSettings', {
+                        ...settings.stockSettings!,
+                        allowNegativeStock: checked,
+                      })
+                    }
+                  />
+                </div>
+
+                {/* Rol Autorizado para Conceder Venta sin Stock */}
+                <div className="p-3 rounded-lg border bg-muted/20 space-y-1.5">
+                  <Label className="text-xs font-semibold">
+                    Quién puede Conceder Vender sin Stock
+                  </Label>
+                  <Select
+                    value={settings.stockSettings?.negativeStockAuthorizationRole || 'manager_and_admin'}
+                    disabled={!isAdmin || !settings.stockSettings?.allowNegativeStock}
+                    onValueChange={(val: 'admin_only' | 'manager_and_admin' | 'nobody') =>
+                      handleSettingsChange('stockSettings', {
+                        ...settings.stockSettings!,
+                        negativeStockAuthorizationRole: val,
+                      })
+                    }
+                  >
+                    <SelectTrigger className="h-8 text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="manager_and_admin">Encargado de Tienda y Administrador</SelectItem>
+                      <SelectItem value="admin_only">Solo Administrador General</SelectItem>
+                      <SelectItem value="nobody">Prohibido a todos (Bloqueo Estricto)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <p className="text-[11px] text-muted-foreground">
+                    Los vendedores normales no pueden sobrepasar el inventario sin esta autorización.
+                  </p>
+                </div>
+
+                {/* Actualizar Inventario Real si se confirma en bodega */}
+                <div className="flex items-center justify-between p-3 rounded-lg border bg-muted/20">
+                  <div className="space-y-0.5 pr-2">
+                    <Label htmlFor="toggle-quick-stock" className="text-xs font-semibold cursor-pointer">
+                      Actualizar Inventario Real desde TPV
+                    </Label>
+                    <p className="text-[11px] text-muted-foreground">
+                      Si el vendedor confirma existencia física en bodega, el Encargado/Admin puede ajustar el stock real al instante.
+                    </p>
+                  </div>
+                  <Switch
+                    id="toggle-quick-stock"
+                    checked={Boolean(settings.stockSettings?.allowQuickStockAdjustmentFromPos ?? true)}
+                    disabled={!isAdmin}
+                    onCheckedChange={(checked) =>
+                      handleSettingsChange('stockSettings', {
+                        ...settings.stockSettings!,
+                        allowQuickStockAdjustmentFromPos: checked,
+                      })
+                    }
+                  />
+                </div>
+
+                {/* Pedir a Proveedor / Requisición / Orden de Compra */}
+                <div className="flex items-center justify-between p-3 rounded-lg border bg-muted/20">
+                  <div className="space-y-0.5 pr-2">
+                    <Label htmlFor="toggle-po-pos" className="text-xs font-semibold cursor-pointer">
+                      Generar Pedido / Requisición a Proveedor
+                    </Label>
+                    <p className="text-[11px] text-muted-foreground">
+                      Permite emitir Orden de Compra o requisición al proveedor habitual ante faltantes en mostrador.
+                    </p>
+                  </div>
+                  <Switch
+                    id="toggle-po-pos"
+                    checked={Boolean(settings.stockSettings?.allowPurchaseOrderFromPos ?? true)}
+                    disabled={!isAdmin}
+                    onCheckedChange={(checked) =>
+                      handleSettingsChange('stockSettings', {
+                        ...settings.stockSettings!,
+                        allowPurchaseOrderFromPos: checked,
+                      })
+                    }
+                  />
+                </div>
+
+                {/* Requerir PIN de Supervisor */}
+                <div className="flex items-center justify-between p-3 rounded-lg border bg-muted/20">
+                  <div className="space-y-0.5 pr-2">
+                    <Label htmlFor="toggle-supervisor-pin" className="text-xs font-semibold cursor-pointer">
+                      Requerir PIN de Supervisor en TPV
+                    </Label>
+                    <p className="text-[11px] text-muted-foreground">
+                      Solicita clave al autorizar ventas sin stock o ajustes rápidos de inventario.
+                    </p>
+                  </div>
+                  <Switch
+                    id="toggle-supervisor-pin"
+                    checked={Boolean(settings.stockSettings?.requireSupervisorPinForOverride ?? true)}
+                    disabled={!isAdmin}
+                    onCheckedChange={(checked) =>
+                      handleSettingsChange('stockSettings', {
+                        ...settings.stockSettings!,
+                        requireSupervisorPinForOverride: checked,
+                      })
+                    }
+                  />
+                </div>
+
+                {/* PIN de Supervisor */}
+                <div className="p-3 rounded-lg border bg-muted/20 space-y-1.5">
+                  <Label htmlFor="supervisor-pin" className="text-xs font-semibold">
+                    PIN de Encargado / Supervisor
+                  </Label>
+                  <Input
+                    id="supervisor-pin"
+                    type="password"
+                    maxLength={8}
+                    value={settings.stockSettings?.supervisorPin || '1234'}
+                    disabled={!isAdmin || !settings.stockSettings?.requireSupervisorPinForOverride}
+                    onChange={(e) =>
+                      handleSettingsChange('stockSettings', {
+                        ...settings.stockSettings!,
+                        supervisorPin: e.target.value,
+                      })
+                    }
+                    className="h-8 text-xs font-mono"
+                    placeholder="1234"
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    PIN que ingresa el encargado en mostrador para autorizar sobreventa o ajuste.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Sección 2: Coordinación de Traslados cuando OTRAS tiendas tienen stock */}
+            <div className="space-y-4 pt-3 border-t">
+              <div>
+                <Label className="text-sm font-bold text-foreground flex items-center gap-2">
+                  <Truck className="h-4 w-4 text-primary" />
+                  2. Coordinación de Traslados entre Tiendas (Cuando Otras Tiendas Tienen Stock)
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  Controla cómo se coordina el movimiento de mercancías si la tienda actual está sin stock pero otra sucursal sí dispone de existencias.
+                </p>
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-4">
+                <div className="flex items-center justify-between p-3 rounded-lg border bg-muted/20">
+                  <div className="space-y-0.5 pr-2">
+                    <Label htmlFor="toggle-transfers" className="text-xs font-semibold cursor-pointer">
+                      Permitir Coordinar Traslados desde el TPV
+                    </Label>
+                    <p className="text-[11px] text-muted-foreground">
+                      Si otra tienda tiene existencias, el cajero puede comprometerlas y generar el traslado.
+                    </p>
+                  </div>
+                  <Switch
+                    id="toggle-transfers"
+                    checked={Boolean(settings.stockSettings?.allowInterBranchTransfersFromPos ?? true)}
+                    disabled={!isAdmin}
+                    onCheckedChange={(checked) =>
+                      handleSettingsChange('stockSettings', {
+                        ...settings.stockSettings!,
+                        allowInterBranchTransfersFromPos: checked,
+                      })
+                    }
+                  />
+                </div>
+
+                <div className="p-3 rounded-lg border bg-muted/20 space-y-1.5">
+                  <Label className="text-xs font-semibold">
+                    Modalidad de Coordinación de Traslados
+                  </Label>
+                  <Select
+                    value={settings.stockSettings?.interBranchTransferMode || 'auto_reserve_transfer'}
+                    disabled={!isAdmin || !settings.stockSettings?.allowInterBranchTransfersFromPos}
+                    onValueChange={(val: 'auto_reserve_transfer' | 'cross_docking_delivery' | 'manual_approval') =>
+                      handleSettingsChange('stockSettings', {
+                        ...settings.stockSettings!,
+                        interBranchTransferMode: val,
+                      })
+                    }
+                  >
+                    <SelectTrigger className="h-8 text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="auto_reserve_transfer">Reserva y Emisión de Vale de Traslado</SelectItem>
+                      <SelectItem value="cross_docking_delivery">Despacho Cruzado a Domicilio (Cross-Docking)</SelectItem>
+                      <SelectItem value="manual_approval">Solicitud con Aprobación de la Tienda Emisora</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <p className="text-[11px] text-muted-foreground">
+                    Determina si se descuenta de origen con vale de traslado o viaja en ruta logística directa al cliente.
+                  </p>
+                </div>
+
+                <div className="p-3 rounded-lg border bg-muted/20 space-y-1.5">
+                  <Label className="text-xs font-semibold">
+                    Días Estimados de Traslado entre Sucursales
+                  </Label>
+                  <Input
+                    type="number"
+                    min="0"
+                    max="30"
+                    className="h-8 text-xs font-medium"
+                    placeholder="1"
+                    disabled={!isAdmin || !settings.stockSettings?.allowInterBranchTransfersFromPos}
+                    value={settings.stockSettings?.defaultTransferLeadTimeDays ?? 1}
+                    onChange={(e) =>
+                      handleSettingsChange('stockSettings', {
+                        ...settings.stockSettings!,
+                        defaultTransferLeadTimeDays: Math.max(0, parseInt(e.target.value) || 0),
+                      })
+                    }
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    Tiempo promedio en días hábiles para prometer la entrega o retiro en tienda tras solicitar el traslado.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </CardContent>
+          <CardFooter className="border-t px-6 py-4">
+            <Button onClick={handleSaveAllSettings} disabled={!isAdmin}>Guardar Reglas de Stock</Button>
+          </CardFooter>
       </Card>
 
        {/* Tarjeta para Gestión de Sucursales */}
