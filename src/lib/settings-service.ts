@@ -77,6 +77,7 @@ export type Driver = {
 export type PosSettings = {
   parkedSalesMode: 'individual' | 'shared';
   allowTerminalCharging: boolean;
+  allowIndividualItemPriceTierChange: boolean;
 };
 
 export interface Settings {
@@ -200,6 +201,7 @@ const initialSettings: Settings = {
   posSettings: {
     parkedSalesMode: 'shared',
     allowTerminalCharging: true,
+    allowIndividualItemPriceTierChange: true,
   },
   cashRegisterWorkflow: 'flexible',
   permissionsByRole: initialPermissions,
@@ -229,6 +231,14 @@ function sanitizeSettings(settings: Settings): Settings {
     settings.productFamilies = JSON.parse(JSON.stringify(initialSettings.productFamilies));
     saveStore(SETTINGS_KEY, settings);
   }
+  if (settings.posSettings) {
+    if (settings.posSettings.allowIndividualItemPriceTierChange === undefined) {
+      settings.posSettings.allowIndividualItemPriceTierChange = true;
+    }
+  } else {
+    settings.posSettings = JSON.parse(JSON.stringify(initialSettings.posSettings));
+  }
+
   return settings;
 }
 

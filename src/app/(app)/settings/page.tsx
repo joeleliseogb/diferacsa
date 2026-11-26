@@ -9,7 +9,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { PlusCircle, Pencil, Trash2, UploadCloud, ImageIcon, User, Share2, Workflow, Banknote, ShieldCheck, Sparkles } from "lucide-react";
+import { PlusCircle, Pencil, Trash2, UploadCloud, ImageIcon, User, Share2, Workflow, Banknote, ShieldCheck, Sparkles, Tag, Lock } from "lucide-react";
+import { useAuth } from '@/context/auth-context';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
@@ -36,6 +37,8 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
  */
 export default function SettingsPage() {
   const { toast } = useToast();
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'Admin' || user?.role === 'Gerente General';
   const [settings, setSettings] = useState<Settings | null>(null);
   
   const [editingBranch, setEditingBranch] = useState<Branch | null>(null);
@@ -543,24 +546,61 @@ export default function SettingsPage() {
       <Card>
           <CardHeader>
               <CardTitle>Configuración del Punto de Venta (TPV)</CardTitle>
-              <CardDescription>Define el comportamiento de las ventas aparcadas.</CardDescription>
+              <CardDescription>Define el comportamiento de las ventas aparcadas y la gestión de tarifas por producto.</CardDescription>
           </CardHeader>
-          <CardContent>
-          <Label>Visibilidad de Ventas Aparcadas</Label>
-          <RadioGroup 
-              value={settings.posSettings.parkedSalesMode}
-              onValueChange={(value) => handleSettingsChange('posSettings', {...settings.posSettings, parkedSalesMode: value as 'individual' | 'shared'})}
-              className="mt-2"
-          >
-              <div className="flex items-center space-x-2">
-                  <RadioGroupItem value="individual" id="individual" />
-                  <Label htmlFor="individual" className="font-normal">Por Vendedor (Individual)</Label>
+          <CardContent className="space-y-5">
+            <div>
+              <Label>Visibilidad de Ventas Aparcadas</Label>
+              <RadioGroup 
+                  value={settings.posSettings.parkedSalesMode}
+                  onValueChange={(value) => handleSettingsChange('posSettings', {...settings.posSettings, parkedSalesMode: value as 'individual' | 'shared'})}
+                  className="mt-2"
+              >
+                  <div className="flex items-center space-x-2">
+                      <RadioGroupItem value="individual" id="individual" />
+                      <Label htmlFor="individual" className="font-normal">Por Vendedor (Individual)</Label>
+                  </div>
+                  <div className="flex items-center space-x-2">
+                      <RadioGroupItem value="shared" id="shared" />
+                      <Label htmlFor="shared" className="font-normal">Compartidas (Global)</Label>
+                  </div>
+              </RadioGroup>
+            </div>
+
+            <div className="border-t pt-4">
+              <div className="flex items-start justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <Label htmlFor="individual-tier-toggle" className="font-semibold text-sm cursor-pointer flex items-center gap-1.5">
+                      <Tag className="h-4 w-4 text-primary" />
+                      Permitir cambio de tarifa por producto individual
+                    </Label>
+                    {!isAdmin && (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-amber-700 bg-amber-500/10 dark:text-amber-300 dark:bg-amber-500/20 px-2 py-0.5 rounded-full">
+                        <Lock className="h-2.5 w-2.5" /> Solo Administrador
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    Habilita en el TPV un selector en cada línea de producto (al lado del precio unitario) para cambiar la tarifa (Normal, Mayorista, Especial) solo a ese producto individual, sin alterar la tarifa global del carrito.
+                  </p>
+                  {!isAdmin && (
+                    <p className="text-[11px] text-muted-foreground italic">
+                      Debes tener rol de Administrador para modificar este parámetro.
+                    </p>
+                  )}
+                </div>
+                <Switch 
+                  id="individual-tier-toggle"
+                  checked={Boolean(settings.posSettings.allowIndividualItemPriceTierChange ?? true)}
+                  disabled={!isAdmin}
+                  onCheckedChange={(checked) => handleSettingsChange('posSettings', {
+                    ...settings.posSettings, 
+                    allowIndividualItemPriceTierChange: checked
+                  })}
+                />
               </div>
-              <div className="flex items-center space-x-2">
-                  <RadioGroupItem value="shared" id="shared" />
-                  <Label htmlFor="shared" className="font-normal">Compartidas (Global)</Label>
-              </div>
-          </RadioGroup>
+            </div>
           </CardContent>
            <CardFooter className="border-t px-6 py-4">
             <Button onClick={handleSaveAllSettings}>Guardar Cambios</Button>

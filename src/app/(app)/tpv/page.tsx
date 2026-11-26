@@ -53,6 +53,7 @@ type CartItem = OrderProduct & {
   warehouseId: string; 
   warehouseName: string;
   prices?: { tierId?: number; tierName: string; price: number }[];
+  appliedTier?: 'Normal' | 'Mayorista' | 'Especial';
 };
 type ProductView = 'grid' | 'list';
 
@@ -426,6 +427,42 @@ function TPVContent() {
     }
   }, [selectedCustomer]);
 
+  const handleIndividualItemPriceTierChange = (sku: string, warehouseId: string, newTier: 'Normal' | 'Mayorista' | 'Especial') => {
+    if (posSettings?.allowIndividualItemPriceTierChange === false) {
+      toast({
+        title: "Función Restringida",
+        description: "El cambio de tarifa por producto individual está desactivado en la configuración.",
+        variant: "destructive"
+      });
+      return;
+    }
+
+    setCart(prevCart => prevCart.map(item => {
+      if (item.sku === sku && item.warehouseId === warehouseId) {
+        let newPrice: number | null = getPriceFromPricesList(item.prices, newTier);
+        if (newPrice === null) {
+          const prod = products.find(p => p.codes.some(c => c.value === item.sku));
+          if (prod) {
+            newPrice = getProductPriceForTier(prod, newTier);
+          }
+        }
+        if (newPrice !== null && newPrice > 0) {
+          return {
+            ...item,
+            price: newPrice,
+            appliedTier: newTier,
+          };
+        }
+      }
+      return item;
+    }));
+
+    toast({
+      title: `Tarifa ${newTier} Aplicada`,
+      description: `Se actualizó la tarifa solo para este producto individual.`,
+    });
+  };
+
   const handlePriceTierChange = (newTier: string, silent = false) => {
     const normalized = normalizeTierName(newTier);
     setActivePriceTier(normalized);
@@ -433,12 +470,12 @@ function TPVContent() {
       const updatedCart = cart.map(item => {
         const fromItemPrices = getPriceFromPricesList(item.prices, normalized);
         if (fromItemPrices !== null) {
-          return { ...item, price: fromItemPrices };
+          return { ...item, price: fromItemPrices, appliedTier: undefined };
         }
         const product = products.find(p => p.codes.some(c => c.value === item.sku));
         if (product) {
           const newPrice = getProductPriceForTier(product, normalized);
-          return { ...item, price: newPrice, prices: product.prices };
+          return { ...item, price: newPrice, prices: product.prices, appliedTier: undefined };
         }
         return item;
       });
@@ -1710,7 +1747,7 @@ function TPVContent() {
 
   const cartCard = (
     <Card className="h-full flex flex-col rounded-xl lg:rounded-l-none border border-border/60 lg:border-0">
-              <CardHeader className="p-3 sm:p-4 pb-2 sm:pb-3">
+              <CardHeader className="p-2 sm:p-2.5 pb-1 sm:pb-1.5 space-y-1">
                 <div className="flex items-center justify-between gap-1.5 min-w-0">
                     <div className="flex items-center gap-1.5 flex-grow min-w-0">
                         <Users className="h-4 w-4 shrink-0 text-muted-foreground"/>
@@ -1886,12 +1923,12 @@ function TPVContent() {
                         </TooltipProvider>
                     </div>
                 </div>
-                 <div className="text-sm mt-3 flex justify-between items-center p-2">
+                 <div className="text-xs mt-1 flex justify-between items-center px-1.5 py-0.5 rounded-md bg-muted/30 border border-border/40">
                      <Dialog open={priceTierDialogOpen} onOpenChange={setPriceTierDialogOpen}>
                         <DialogTrigger asChild>
-                             <div className="flex items-center gap-2 cursor-pointer hover:opacity-80 transition-opacity">
-                                 <span className="text-muted-foreground font-medium">Tarifa: <strong className="text-primary font-bold">{normalizeTierName(activePriceTier)}</strong></span>
-                                <Tag className="h-4 w-4 text-primary" />
+                             <div className="flex items-center gap-1.5 cursor-pointer hover:opacity-80 transition-opacity py-0.5">
+                                 <span className="text-muted-foreground font-medium text-xs">Tarifa: <strong className="text-primary font-bold">{normalizeTierName(activePriceTier)}</strong></span>
+                                <Tag className="h-3.5 w-3.5 text-primary" />
                             </div>
                         </DialogTrigger>
                         <DialogContent className="sm:max-w-md">
@@ -1970,26 +2007,112 @@ function TPVContent() {
                     </TooltipProvider>
                 </div>
               </CardHeader>
-              <CardContent className="flex-grow overflow-y-auto p-2 sm:p-4">
+              <CardContent className="flex-grow overflow-y-auto px-1 sm:px-2 pt-0 pb-1">
                  <Table>
                     <TableHeader>
-                        <TableRow>
-                            <TableHead className="py-2 px-1 sm:px-2">Producto</TableHead>
-                            <TableHead className="w-[75px] sm:w-[90px] py-2 px-1 text-center">Cant.</TableHead>
-                            <TableHead className="w-[70px] sm:w-[85px] py-2 px-1 text-right">Subtotal</TableHead>
-                            <TableHead className="w-[28px] py-2 px-1 text-center"></TableHead>
+                        <TableRow className="border-b">
+                            <TableHead className="py-1 px-1 sm:px-2 text-xs font-semibold">Producto</TableHead>
+                            <TableHead className="w-[75px] sm:w-[90px] py-1 px-1 text-center text-xs font-semibold">Cant.</TableHead>
+                            <TableHead className="w-[70px] sm:w-[85px] py-1 px-1 text-right text-xs font-semibold">Subtotal</TableHead>
+                            <TableHead className="w-[28px] py-1 px-1 text-center"></TableHead>
                         </TableRow>
                     </TableHeader>
                     <TableBody>
-                        {cart.length > 0 ? cart.map(item => (
+                        {cart.length > 0 ? cart.map(item => {
+                            const itemProduct = products.find(p => p.codes.some(c => c.value === item.sku));
+                            const pNormal = getPriceFromPricesList(item.prices, 'Normal') || (itemProduct ? getProductPriceForTier(itemProduct, 'Normal') : item.price);
+                            const pMayorista = getPriceFromPricesList(item.prices, 'Mayorista') || (itemProduct ? getProductPriceForTier(itemProduct, 'Mayorista') : item.price);
+                            const pEspecial = getPriceFromPricesList(item.prices, 'Especial') || (itemProduct ? getProductPriceForTier(itemProduct, 'Especial') : item.price);
+                            const isIndividualTierEnabled = posSettings?.allowIndividualItemPriceTierChange !== false;
+                            const currentTierLabel = item.appliedTier || normalizeTierName(activePriceTier);
+
+                            return (
                             <TableRow key={`${item.sku}-${item.warehouseId}`}>
-                                <TableCell className="font-medium text-xs leading-tight py-2 px-1 sm:px-2 min-w-0">
+                                <TableCell className="font-medium text-xs leading-tight py-1.5 px-1 sm:px-2 min-w-0">
                                     <span className="line-clamp-2">{item.name}</span>
                                     <div className="text-muted-foreground flex items-center gap-1.5 text-[11px] mt-0.5 flex-wrap">
-                                        <span className="font-bold text-foreground">Q{item.price.toFixed(2)}</span>
-                                        <Button variant="ghost" size="icon" className="h-4 w-4 shrink-0 text-muted-foreground hover:text-foreground" onClick={() => handleOpenCalculator(item.sku, item.warehouseId, 'price', item.price)}>
-                                            <Calculator className="h-2.5 w-2.5" />
-                                        </Button>
+                                        <span className="font-bold text-foreground font-mono">Q{item.price.toFixed(2)}</span>
+
+                                        {/* Botón para cambiar tarifa exclusivamente a este producto */}
+                                        {isIndividualTierEnabled ? (
+                                            <Popover>
+                                                <PopoverTrigger asChild>
+                                                    <Button 
+                                                        variant="outline" 
+                                                        size="sm" 
+                                                        className={cn(
+                                                            "h-5 px-1.5 py-0 text-[10px] gap-1 font-medium rounded hover:bg-muted shrink-0 transition-all border",
+                                                            item.appliedTier 
+                                                                ? "bg-primary/10 text-primary border-primary/30 font-bold shadow-xs" 
+                                                                : "text-muted-foreground hover:text-foreground border-border/50 bg-background/80"
+                                                        )}
+                                                        title="Cambiar tarifa solo a este producto"
+                                                    >
+                                                        <Tag className="h-2.5 w-2.5 text-primary shrink-0" />
+                                                        <span className="font-semibold">{currentTierLabel}</span>
+                                                        <ChevronsUpDown className="h-2.5 w-2.5 opacity-50 shrink-0" />
+                                                    </Button>
+                                                </PopoverTrigger>
+                                                <PopoverContent className="w-56 p-2 shadow-xl" align="start" side="bottom">
+                                                    <div className="space-y-1.5">
+                                                        <div className="flex items-center justify-between pb-1 border-b">
+                                                            <span className="text-[11px] font-bold text-foreground">Tarifa para este producto</span>
+                                                            <Badge variant="outline" className="text-[9px] px-1 py-0 h-4 font-normal">Individual</Badge>
+                                                        </div>
+                                                        <div className="space-y-1 pt-0.5">
+                                                            {[
+                                                                { key: 'Normal' as const, label: 'Tarifa Normal', price: pNormal },
+                                                                { key: 'Mayorista' as const, label: 'Tarifa Mayorista', price: pMayorista },
+                                                                { key: 'Especial' as const, label: 'Tarifa Especial', price: pEspecial },
+                                                            ].map(({ key, label, price: tierPrice }) => {
+                                                                const isSelected = (item.appliedTier || normalizeTierName(activePriceTier)) === key;
+                                                                return (
+                                                                    <Button
+                                                                        key={key}
+                                                                        type="button"
+                                                                        variant={isSelected ? "secondary" : "ghost"}
+                                                                        size="sm"
+                                                                        className={cn(
+                                                                            "w-full justify-between h-7 px-2 text-xs",
+                                                                            isSelected && "font-bold text-primary bg-primary/10 border border-primary/20"
+                                                                        )}
+                                                                        onClick={() => handleIndividualItemPriceTierChange(item.sku, item.warehouseId, key)}
+                                                                    >
+                                                                        <span className="flex items-center gap-1.5">
+                                                                            <Check className={cn("h-3 w-3 text-primary", isSelected ? "opacity-100" : "opacity-0")} />
+                                                                            {label}
+                                                                        </span>
+                                                                        <span className="font-mono font-semibold">Q{tierPrice.toFixed(2)}</span>
+                                                                    </Button>
+                                                                );
+                                                            })}
+                                                        </div>
+                                                        <div className="border-t pt-1 mt-1">
+                                                            <Button
+                                                                type="button"
+                                                                variant="ghost"
+                                                                size="sm"
+                                                                className="w-full justify-start h-7 px-2 text-xs text-muted-foreground hover:text-foreground gap-1.5"
+                                                                onClick={() => handleOpenCalculator(item.sku, item.warehouseId, 'price', item.price)}
+                                                            >
+                                                                <Calculator className="h-3 w-3 text-primary" />
+                                                                <span>Calculadora / Precio manual</span>
+                                                            </Button>
+                                                        </div>
+                                                    </div>
+                                                </PopoverContent>
+                                            </Popover>
+                                        ) : (
+                                            <Button 
+                                                variant="ghost" 
+                                                size="icon" 
+                                                className="h-4 w-4 shrink-0 text-muted-foreground hover:text-foreground" 
+                                                onClick={() => handleOpenCalculator(item.sku, item.warehouseId, 'price', item.price)}
+                                                title="Calcular precio"
+                                            >
+                                                <Calculator className="h-2.5 w-2.5" />
+                                            </Button>
+                                        )}
                                     </div>
                                     <div className="flex items-center gap-1.5 flex-wrap mt-1">
                                         <WarehouseBadge warehouseId={item.warehouseId} warehouseName={item.warehouseName} />
@@ -2021,7 +2144,8 @@ function TPVContent() {
                                     <Button variant="ghost" size="icon" className="h-6 w-6 text-muted-foreground hover:text-destructive shrink-0" onClick={() => handleUpdateCartItem(item.sku, item.warehouseId, 'qty', 0)}><Trash2 className="h-3.5 w-3.5"/></Button>
                                 </TableCell>
                             </TableRow>
-                        )) : (
+                          );
+                        }) : (
                             <TableRow>
                               <TableCell colSpan={4} className="text-center text-muted-foreground py-8">
                                 <div className="flex flex-col items-center justify-center gap-2">
