@@ -715,7 +715,7 @@ function TPVContent() {
     warehouseId: string,
     allowNegative: boolean = false
   ) => {
-    const warehouse = warehouses.find(w => w.id.toString() === warehouseId);
+    const warehouse = warehouses.find(w => w.id.toString() === warehouseId || (w as any).dbId === warehouseId) || warehouses[0];
     if (!warehouse) return;
 
     const sku = product.codes.find(c => c.type === 'SKU')?.value || product.codes?.[0]?.value || '';
@@ -757,7 +757,7 @@ function TPVContent() {
     return p.stock
       .filter(s => s.warehouseId.toString() !== stockResolutionState.warehouseId && s.quantity > 0)
       .map(s => {
-        const wh = warehouses.find(w => w.id === s.warehouseId);
+        const wh = warehouses.find(w => w.id.toString() === s.warehouseId.toString() || (w as any).dbId === s.warehouseId.toString());
         return {
           warehouseId: s.warehouseId.toString(),
           warehouseName: wh?.name || s.warehouseName || `Almacén ${s.warehouseId}`,
@@ -919,6 +919,11 @@ function TPVContent() {
 
     if (transferMode === 'auto_reserve_transfer') {
       try {
+        // Asegurar que el producto activo esté registrado en la memoria de inventario
+        if (prod) {
+          await saveProduct(prod);
+        }
+
         const transferId = await generateNewTransferId();
         const transferPayload: StockTransfer = {
           id: transferId,
@@ -926,7 +931,7 @@ function TPVContent() {
           originWarehouseId: originWhId,
           destinationWarehouseId: destWhId,
           items: [{
-            sku: stockResolutionState.sku,
+            sku: stockResolutionState.sku || prod.codes?.find(c => c.type === 'SKU')?.value || prod.id,
             name: prod.name,
             quantity: qty,
           }],
@@ -939,7 +944,7 @@ function TPVContent() {
         setProducts(updatedProducts);
 
         const updatedProd = updatedProducts.find(p => p.id === prod.id) || prod;
-        applyDirectAddToCart(updatedProd, stockResolutionState.requestedQty, destWhId);
+        applyDirectAddToCart(updatedProd, stockResolutionState.requestedQty, destWhId, true);
 
         toast({
           title: "Traslado entre Tiendas Registrado",

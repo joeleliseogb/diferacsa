@@ -40,10 +40,53 @@ const persistTransfers = () => saveStore(TRANSFERS_KEY, memoryTransfers);
 const ACTIVE_RESERVATION_STATUSES = ['Pendiente', 'Listo para Recoger', 'Esperando Surtido'];
 
 function findProductIndexBySku(sku: string): number {
-    // Primero por SKU exacto; si no, por cualquier código (EAN, UPC...)
-    const bySku = memoryProducts.findIndex(p => p.codes.some(c => c.type === 'SKU' && c.value === sku));
+    if (!sku) return -1;
+    // 1. Por SKU exacto
+    const bySku = memoryProducts.findIndex(p => p.codes && p.codes.some(c => c.type === 'SKU' && c.value === sku));
     if (bySku !== -1) return bySku;
-    return memoryProducts.findIndex(p => p.codes.some(c => c.value === sku));
+    // 2. Por cualquier otro código (EAN, UPC...)
+    const byCode = memoryProducts.findIndex(p => p.codes && p.codes.some(c => c.value === sku));
+    if (byCode !== -1) return byCode;
+    // 3. Por ID del producto
+    const byId = memoryProducts.findIndex(p => p.id === sku);
+    if (byId !== -1) return byId;
+    // 4. Por nombre exacto (case-insensitive)
+    return memoryProducts.findIndex(p => p.name && p.name.trim().toLowerCase() === sku.trim().toLowerCase());
+}
+
+export async function ensureProductInMemory(skuOrId: string, fallbackProduct?: Product): Promise<number> {
+    let idx = findProductIndexBySku(skuOrId);
+    if (idx !== -1) return idx;
+
+    if (fallbackProduct) {
+        const existingIdx = memoryProducts.findIndex(p => p.id === fallbackProduct.id);
+        if (existingIdx !== -1) {
+            memoryProducts[existingIdx] = fallbackProduct;
+            return existingIdx;
+        } else {
+            memoryProducts.push(fallbackProduct);
+            persistProducts();
+            return memoryProducts.length - 1;
+        }
+    }
+
+    try {
+        const fetched = await getProduct(skuOrId);
+        if (fetched) {
+            const existingIdx = memoryProducts.findIndex(p => p.id === fetched.id);
+            if (existingIdx !== -1) {
+                memoryProducts[existingIdx] = fetched;
+                return existingIdx;
+            } else {
+                memoryProducts.push(fetched);
+                persistProducts();
+                return memoryProducts.length - 1;
+            }
+        }
+    } catch (err) {
+        console.error('Error in ensureProductInMemory:', err);
+    }
+    return -1;
 }
 
 /**
@@ -51,18 +94,30 @@ function findProductIndexBySku(sku: string): number {
  * para ese almacén, se crea (aunque el resultado sea negativo) para que el
  * inventario y el historial nunca queden desincronizados.
  */
-async function applyStockDelta(product: Product, warehouseId: number, delta: number): Promise<void> {
-    const stockEntry = product.stock.find(s => s.warehouseId === warehouseId);
+async function applyStockDelta(product: Product, warehouseId: number | string, delta: number): Promise<void> {
+    const whIdStr = warehouseId.toString();
+    const warehouses = await getWarehouses();
+    const warehouse = warehouses.find(w => 
+        w.id.toString() === whIdStr || 
+        (w as any).dbId === whIdStr || 
+        w.name.toLowerCase() === whIdStr.toLowerCase()
+    );
+    const targetName = warehouse?.name?.toLowerCase();
+
+    let stockEntry = product.stock.find(s => 
+        s.warehouseId.toString() === whIdStr ||
+        (warehouse && (s as any).warehouseId === (warehouse as any).dbId) ||
+        (targetName && s.warehouseName && s.warehouseName.toLowerCase() === targetName) ||
+        (s.warehouseName && s.warehouseName.toLowerCase().includes(whIdStr.toLowerCase()))
+    );
     if (stockEntry) {
-        stockEntry.quantity += delta;
+        stockEntry.quantity = Math.max(0, stockEntry.quantity + delta);
         return;
     }
-    const warehouses = await getWarehouses();
-    const warehouse = warehouses.find(w => w.id === warehouseId);
     product.stock.push({
-        warehouseId,
+        warehouseId: typeof warehouse?.id === 'number' ? warehouse.id : (parseInt(whIdStr, 10) || 1),
         warehouseName: warehouse?.name ?? `Almacén ${warehouseId}`,
-        quantity: delta,
+        quantity: Math.max(0, delta),
     });
 }
 
@@ -266,39 +321,60 @@ export async function transferStock(transfer: StockTransfer): Promise<void> {
     if (transfer.originWarehouseId === transfer.destinationWarehouseId) {
         throw new Error('El almacén de origen y el de destino no pueden ser el mismo.');
     }
-    if (transfer.items.length === 0) {
+    if (!transfer.items || transfer.items.length === 0) {
         throw new Error('El traslado no contiene productos.');
     }
     const warehouses = await getWarehouses();
-    const originWarehouse = warehouses.find(w => w.id.toString() === transfer.originWarehouseId);
-    const destWarehouse = warehouses.find(w => w.id.toString() === transfer.destinationWarehouseId);
+    const originWarehouse = warehouses.find(w => 
+        w.id.toString() === transfer.originWarehouseId.toString() ||
+        (w as any).dbId === transfer.originWarehouseId ||
+        w.name.toLowerCase() === transfer.originWarehouseId.toLowerCase()
+    );
+    const destWarehouse = warehouses.find(w => 
+        w.id.toString() === transfer.destinationWarehouseId.toString() ||
+        (w as any).dbId === transfer.destinationWarehouseId ||
+        w.name.toLowerCase() === transfer.destinationWarehouseId.toLowerCase()
+    );
     if (!originWarehouse || !destWarehouse) {
         throw new Error('Almacén de origen o destino no válido.');
     }
 
-    // 1) Validar TODO antes de modificar nada (evita traslados a medias)
+    // 1) Validar y asegurar que los productos estén en memoria (cargando desde DB si faltan)
     const requiredBySku = new Map<string, number>();
     for (const item of transfer.items) {
         if (!(item.quantity > 0)) throw new Error(`Cantidad inválida para ${item.name}.`);
         requiredBySku.set(item.sku, (requiredBySku.get(item.sku) || 0) + item.quantity);
+        await ensureProductInMemory(item.sku);
     }
     for (const [sku, required] of requiredBySku) {
-        const productIndex = findProductIndexBySku(sku);
+        let productIndex = findProductIndexBySku(sku);
+        if (productIndex === -1) {
+            productIndex = await ensureProductInMemory(sku);
+        }
         if (productIndex === -1) throw new Error(`No se encontró el producto con código ${sku}.`);
         const product = memoryProducts[productIndex];
         if (product.isService) throw new Error(`"${product.name}" es un servicio y no tiene inventario.`);
-        const available = product.stock.find(s => s.warehouseId === originWarehouse.id)?.quantity ?? 0;
+        const available = product.stock.find(s => 
+            s.warehouseId.toString() === originWarehouse.id.toString() ||
+            (originWarehouse as any).dbId === s.warehouseId ||
+            (s.warehouseName && originWarehouse.name && s.warehouseName.toLowerCase() === originWarehouse.name.toLowerCase())
+        )?.quantity ?? 0;
         if (available < required) {
             throw new Error(`Stock insuficiente para ${product.name} en ${originWarehouse.name} (disponible: ${available}, solicitado: ${required}).`);
         }
     }
 
-    // 2) Aplicar
+    // 2) Aplicar traslados y persistir en almacenes
     const today = formatLocalDate();
     for (const item of transfer.items) {
-        const productData = memoryProducts[findProductIndexBySku(item.sku)];
+        let pIdx = findProductIndexBySku(item.sku);
+        if (pIdx === -1) {
+            pIdx = await ensureProductInMemory(item.sku);
+        }
+        const productData = memoryProducts[pIdx];
         await applyStockDelta(productData, originWarehouse.id, -item.quantity);
         await applyStockDelta(productData, destWarehouse.id, item.quantity);
+        if (!productData.history) productData.history = [];
         productData.history.push(
             {
                 date: today,
@@ -306,7 +382,7 @@ export async function transferStock(transfer: StockTransfer): Promise<void> {
                 document: `Salida Traslado ${transfer.id} a ${destWarehouse.name}`,
                 quantity: -item.quantity,
                 price: 0,
-                warehouseId: originWarehouse.id,
+                warehouseId: typeof originWarehouse.id === 'number' ? originWarehouse.id : parseInt(originWarehouse.id, 10) || 1,
             },
             {
                 date: today,
@@ -314,7 +390,7 @@ export async function transferStock(transfer: StockTransfer): Promise<void> {
                 document: `Entrada Traslado ${transfer.id} de ${originWarehouse.name}`,
                 quantity: +item.quantity,
                 price: 0,
-                warehouseId: destWarehouse.id,
+                warehouseId: typeof destWarehouse.id === 'number' ? destWarehouse.id : parseInt(destWarehouse.id, 10) || 1,
             }
         );
         await saveProduct(productData);

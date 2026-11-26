@@ -170,6 +170,7 @@ const initialSettings: Settings = {
   },
   branches: [
     { id: 1, name: "Casa Matriz - Ferretería González (Tacaná)", address: "Tacaná, San Marcos", logoUrl: ""},
+    { id: 2, name: "Sucursal 2 (Sujchay)", address: "Sujchay, Tacaná", logoUrl: ""},
   ],
   priceTiers: [
     { id: 1, name: "Normal" },
@@ -194,6 +195,7 @@ const initialSettings: Settings = {
   warehouses: [
     { id: 1, name: "Bodega Principal / Sala de Ventas", location: "Tacaná, San Marcos", capacity: "1500 m²", manager: "Melvin René González", branch: "Casa Matriz - Ferretería González (Tacaná)" },
     { id: 2, name: "Bodega Secundaria / Material Pesado", location: "Tacaná, San Marcos", capacity: "2500 m²", manager: "Seyler González", branch: "Casa Matriz - Ferretería González (Tacaná)" },
+    { id: 3, name: "Bodega Sujchay", location: "Sujchay, Tacaná", capacity: "1500 m²", manager: "Seyler González", branch: "Sucursal 2 (Sujchay)" },
   ],
   taxes: [
     { id: 1, name: 'IVA', rate: 12 },
@@ -263,6 +265,16 @@ function sanitizeSettings(settings: Settings): Settings {
     settings.companyInfo = JSON.parse(JSON.stringify(initialSettings.companyInfo));
     settings.priceTiers = JSON.parse(JSON.stringify(initialSettings.priceTiers));
     settings.productFamilies = JSON.parse(JSON.stringify(initialSettings.productFamilies));
+    saveStore(SETTINGS_KEY, settings);
+  }
+
+  if (settings.branches && !settings.branches.some(b => b.id === 2 || b.name.includes("Sujchay"))) {
+    settings.branches.push({ id: 2, name: "Sucursal 2 (Sujchay)", address: "Sujchay, Tacaná", logoUrl: "" });
+    saveStore(SETTINGS_KEY, settings);
+  }
+
+  if (settings.warehouses && !settings.warehouses.some(w => w.id === 3 || w.name.includes("Sujchay"))) {
+    settings.warehouses.push({ id: 3, name: "Bodega Sujchay", location: "Sujchay, Tacaná", capacity: "1500 m²", manager: "Seyler González", branch: "Sucursal 2 (Sujchay)" });
     saveStore(SETTINGS_KEY, settings);
   }
   if (settings.posSettings) {

@@ -25,17 +25,26 @@ export async function GET(request: NextRequest) {
       orderBy: { isDefault: 'desc' },
     });
 
-    const formatted = warehouses.map((w, idx) => ({
-      id: idx + 1,
-      dbId: w.id,
-      code: w.code,
-      name: w.name,
-      location: 'Tacaná, San Marcos',
-      capacity: '2000 m²',
-      manager: idx === 0 ? 'Melvin René González' : 'Seyler González',
-      branch: w.branch?.name || 'Casa Matriz - Ferretería González (Tacaná)',
-      isDefault: w.isDefault,
-    }));
+    const getCanonicalWarehouseId = (dbId: string): number => {
+      if (dbId === 'wh-matriz-1' || dbId === '1') return 1;
+      if (dbId === 'wh-matriz-2' || dbId === '2') return 2;
+      if (dbId === 'wh-sucursal-2' || dbId === '3' || dbId.toLowerCase().includes('suj')) return 3;
+      return 1;
+    };
+
+    const formatted = warehouses
+      .map((w) => ({
+        id: getCanonicalWarehouseId(w.id),
+        dbId: w.id,
+        code: w.code,
+        name: w.name,
+        location: w.id === 'wh-sucursal-2' ? 'Sujchay, Tacaná' : 'Tacaná, San Marcos',
+        capacity: w.id === 'wh-matriz-2' ? '2500 m²' : '1500 m²',
+        manager: w.id === 'wh-matriz-1' ? 'Melvin René González' : 'Seyler González',
+        branch: w.branch?.name || (w.id === 'wh-sucursal-2' ? 'Sucursal 2 (Sujchay)' : 'Casa Matriz - Ferretería González (Tacaná)'),
+        isDefault: w.isDefault,
+      }))
+      .sort((a, b) => a.id - b.id);
 
     return NextResponse.json({ items: formatted });
   } catch (error) {
