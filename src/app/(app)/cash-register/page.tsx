@@ -1892,7 +1892,7 @@ export default function PaginaCajero() {
                                                       value={porcentajeAbono}
                                                       onChange={(e) => handlePorcentajeChange(e.target.value)}
                                                       placeholder="%"
-                                                      className="w-9 text-[11px] font-bold text-center bg-transparent border-none outline-hidden p-0 font-mono"
+                                                      className="w-9 text-[11px] font-bold text-center bg-transparent border-none outline-hidden p-0 font-mono [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                                                   />
                                                   <span className="text-[10px] font-semibold text-muted-foreground">%</span>
                                               </div>
