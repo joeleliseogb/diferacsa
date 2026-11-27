@@ -8,7 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { PlusCircle, DollarSign, ArrowUp, ArrowDown, Banknote, Search, FileText, Printer, LockKeyholeOpen, PiggyBank, Receipt, History, WalletCards, LogOut, HandCoins, HardHat, Coins, CheckCircle2, AlertTriangle, Eye, EyeOff, Scale, ShieldCheck, Clock, User, Check, Building, FileCheck, ArrowLeftRight, Layers } from "lucide-react";
+import { PlusCircle, DollarSign, ArrowUp, ArrowDown, Banknote, Search, FileText, Printer, LockKeyholeOpen, PiggyBank, Receipt, History, WalletCards, LogOut, HandCoins, HardHat, Coins, CheckCircle2, AlertTriangle, Eye, EyeOff, Scale, ShieldCheck, Clock, User, Check, Building, FileCheck, ArrowLeftRight, Layers, Percent } from "lucide-react";
 import type { Branch, PaymentMethod, PurchaseOrderWithSupplier, PosTerminal, CompanyInfo, Closure, Movement, InvoiceWithCustomerAndBalance, PosSettings, Settings, Customer, BulkPaymentResult, Supplier, BulkSupplierPaymentResult, ReservationWithDetails } from "@/lib/servicios";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -62,6 +62,7 @@ export default function PaginaCajero() {
     const [clienteAbono, setClienteAbono] = useState<Customer | null>(null);
     const [montoAbono, setMontoAbono] = useState('');
     const [estrategiaAbono, setEstrategiaAbono] = useState<'fifo' | 'lifo'>('fifo');
+    const [porcentajeAbono, setPorcentajeAbono] = useState<string>('100');
 
     const [dialogoAbonoProveedorAbierto, setDialogoAbonoProveedorAbierto] = useState(false);
     const [proveedorAbono, setProveedorAbono] = useState<Supplier | null>(null);
@@ -363,6 +364,42 @@ export default function PaginaCajero() {
         }
         return typeof clienteAbono.currentBalance === 'number' ? clienteAbono.currentBalance : parseFloat(String(clienteAbono.currentBalance || '0').replace(/[Q,]/g, '')) || 0;
     }, [clienteAbono, facturasClienteActual]);
+
+    const baseDeudaActual = useMemo(() => {
+        if (facturaSeleccionadaAbonoId && facturaSeleccionadaAbonoId !== 'all') {
+            const inv = facturasClienteActual.find(f => f.invoice === facturaSeleccionadaAbonoId);
+            return inv ? inv.remaining : 0;
+        }
+        return deudaTotalClienteActual;
+    }, [facturaSeleccionadaAbonoId, facturasClienteActual, deudaTotalClienteActual]);
+
+    const aplicarPorcentaje = (pct: number) => {
+        setPorcentajeAbono(pct.toString());
+        if (baseDeudaActual > 0) {
+            const montoCalculado = (baseDeudaActual * pct) / 100;
+            setMontoAbono(montoCalculado.toFixed(2));
+        }
+    };
+
+    const handlePorcentajeChange = (nuevoPorcentaje: string) => {
+        setPorcentajeAbono(nuevoPorcentaje);
+        const num = parseFloat(nuevoPorcentaje);
+        if (!isNaN(num) && num >= 0 && baseDeudaActual > 0) {
+            const montoCalculado = (baseDeudaActual * num) / 100;
+            setMontoAbono(montoCalculado.toFixed(2));
+        }
+    };
+
+    const handleMontoAbonoChange = (nuevoMonto: string) => {
+        setMontoAbono(nuevoMonto);
+        const num = parseFloat(nuevoMonto);
+        if (!isNaN(num) && baseDeudaActual > 0) {
+            const pct = (num / baseDeudaActual) * 100;
+            setPorcentajeAbono(pct % 1 === 0 ? pct.toFixed(0) : pct.toFixed(1));
+        } else {
+            setPorcentajeAbono('');
+        }
+    };
 
     const ordenesFiltradas = useMemo(() => {
         const ordenesPendientes = ordenesPorPagar.filter(o => {
@@ -1708,6 +1745,7 @@ export default function PaginaCajero() {
                                                   setClienteAbono(customer);
                                                   setFacturaSeleccionadaAbonoId('all');
                                                   setMontoAbono(totalDebt.toFixed(2));
+                                                  setPorcentajeAbono('100');
                                               }}
                                               className="p-3.5 rounded-xl border bg-card hover:bg-accent/40 cursor-pointer transition-colors flex items-center justify-between gap-3 shadow-xs"
                                           >
@@ -1791,6 +1829,7 @@ export default function PaginaCajero() {
                                               onClick={() => {
                                                   setFacturaSeleccionadaAbonoId('all');
                                                   setMontoAbono(deudaTotalClienteActual.toFixed(2));
+                                                  setPorcentajeAbono('100');
                                               }}
                                           >
                                               Volver a Abono por Lote
@@ -1802,39 +1841,61 @@ export default function PaginaCajero() {
                               {/* Formulario de Pago */}
                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                   <div className="space-y-1.5">
-                                      <div className="flex items-center justify-between">
-                                          <Label htmlFor="monto-abono" className="text-xs font-semibold">Monto a Abonar (Q)</Label>
-                                          <div className="flex gap-1.5">
+                                      <div className="flex items-center justify-between gap-1 flex-wrap">
+                                          <Label htmlFor="monto-abono" className="text-xs font-semibold shrink-0">Monto a Abonar (Q)</Label>
+                                          <div className="flex items-center gap-1">
                                               <Button 
                                                   type="button" 
-                                                  variant="outline" 
+                                                  variant={porcentajeAbono === '100' ? 'default' : 'outline'} 
                                                   size="sm" 
-                                                  className="h-6 text-[10px] px-2 font-semibold"
-                                                  onClick={() => {
-                                                      if (facturaSeleccionadaAbonoId && facturaSeleccionadaAbonoId !== 'all') {
-                                                          const inv = facturasClienteActual.find(f => f.invoice === facturaSeleccionadaAbonoId);
-                                                          if (inv) setMontoAbono(inv.remaining.toFixed(2));
-                                                      } else {
-                                                          setMontoAbono(deudaTotalClienteActual.toFixed(2));
-                                                      }
-                                                  }}
+                                                  className="h-6 text-[10px] px-1.5 font-semibold"
+                                                  onClick={() => aplicarPorcentaje(100)}
+                                                  title="Abonar el 100% de la deuda"
                                               >
                                                   Total
                                               </Button>
                                               <Button 
                                                   type="button" 
-                                                  variant="outline" 
+                                                  variant={porcentajeAbono === '50' ? 'default' : 'outline'} 
                                                   size="sm" 
-                                                  className="h-6 text-[10px] px-2 font-semibold"
-                                                  onClick={() => {
-                                                      const base = (facturaSeleccionadaAbonoId && facturaSeleccionadaAbonoId !== 'all')
-                                                          ? (facturasClienteActual.find(f => f.invoice === facturaSeleccionadaAbonoId)?.remaining || 0)
-                                                          : deudaTotalClienteActual;
-                                                      setMontoAbono((base / 2).toFixed(2));
-                                                  }}
+                                                  className="h-6 text-[10px] px-1.5 font-semibold"
+                                                  onClick={() => aplicarPorcentaje(50)}
+                                                  title="Abonar el 50% de la deuda"
                                               >
                                                   50%
                                               </Button>
+                                              <Button 
+                                                  type="button" 
+                                                  variant={porcentajeAbono === '25' ? 'default' : 'outline'} 
+                                                  size="sm" 
+                                                  className="h-6 text-[10px] px-1.5 font-semibold"
+                                                  onClick={() => aplicarPorcentaje(25)}
+                                                  title="Abonar el 25% de la deuda"
+                                              >
+                                                  25%
+                                              </Button>
+                                              <div 
+                                                  className={cn(
+                                                      "flex items-center border rounded-md px-1.5 h-6 bg-background shadow-2xs transition-colors",
+                                                      porcentajeAbono && porcentajeAbono !== '100' && porcentajeAbono !== '50' && porcentajeAbono !== '25'
+                                                          ? "border-primary ring-1 ring-primary/40"
+                                                          : "border-input hover:border-primary/50"
+                                                  )}
+                                                  title="Ingresa cualquier porcentaje personalizado a voluntad"
+                                              >
+                                                  <Percent className="h-3 w-3 text-primary mr-1 shrink-0" />
+                                                  <input 
+                                                      type="number"
+                                                      min="0"
+                                                      max="100"
+                                                      step="any"
+                                                      value={porcentajeAbono}
+                                                      onChange={(e) => handlePorcentajeChange(e.target.value)}
+                                                      placeholder="%"
+                                                      className="w-9 text-[11px] font-bold text-center bg-transparent border-none outline-hidden p-0 font-mono"
+                                                  />
+                                                  <span className="text-[10px] font-semibold text-muted-foreground">%</span>
+                                              </div>
                                           </div>
                                       </div>
                                       <Input 
@@ -1842,10 +1903,18 @@ export default function PaginaCajero() {
                                           type="number" 
                                           step="0.01"
                                           value={montoAbono} 
-                                          onChange={(e) => setMontoAbono(e.target.value)} 
+                                          onChange={(e) => handleMontoAbonoChange(e.target.value)} 
                                           className="font-mono text-base font-bold bg-background" 
                                           placeholder="0.00"
                                       />
+                                      {baseDeudaActual > 0 && montoAbono && !isNaN(parseFloat(montoAbono)) && (
+                                          <div className="text-[10px] text-muted-foreground flex items-center justify-between px-0.5">
+                                              <span>Base de cálculo: <strong className="font-mono text-foreground">Q{baseDeudaActual.toFixed(2)}</strong></span>
+                                              <span className="text-primary font-semibold font-mono">
+                                                  {((parseFloat(montoAbono) / baseDeudaActual) * 100).toFixed(1)}% del saldo
+                                              </span>
+                                          </div>
+                                      )}
                                   </div>
 
                                   <div className="space-y-1.5">
@@ -1979,6 +2048,7 @@ export default function PaginaCajero() {
                                                               onClick={() => {
                                                                   setFacturaSeleccionadaAbonoId(f.invoice);
                                                                   setMontoAbono(f.remaining.toFixed(2));
+                                                                  setPorcentajeAbono('100');
                                                               }}
                                                           >
                                                               <TableCell className="text-center">
@@ -1989,6 +2059,7 @@ export default function PaginaCajero() {
                                                                       onChange={() => {
                                                                           setFacturaSeleccionadaAbonoId(f.invoice);
                                                                           setMontoAbono(f.remaining.toFixed(2));
+                                                                          setPorcentajeAbono('100');
                                                                       }}
                                                                       className="cursor-pointer"
                                                                   />
