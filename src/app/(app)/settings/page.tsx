@@ -9,7 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { PlusCircle, Pencil, Trash2, UploadCloud, ImageIcon, User, Share2, Workflow, Banknote, ShieldCheck, Sparkles, Tag, Lock, Boxes, Truck, AlertTriangle, Eye, Printer, CreditCard, ShieldAlert } from "lucide-react";
+import { PlusCircle, Pencil, Trash2, UploadCloud, ImageIcon, User, Share2, Workflow, Banknote, ShieldCheck, Sparkles, Tag, Lock, Boxes, Truck, AlertTriangle, Eye, Printer, CreditCard, ShieldAlert, Bookmark, RotateCcw, ArrowRightLeft, HandCoins, Layers } from "lucide-react";
 import { PrintablePaymentReceipt } from "@/components/printable-payment-receipt";
 import { useAuth } from '@/context/auth-context';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -94,6 +94,48 @@ export default function SettingsPage() {
   const handleSettingsChange = (field: keyof Settings, value: any) => {
     setSettings(prev => prev ? { ...prev, [field]: value } : null);
   }
+
+  const handleReservationSettingsChange = (field: string, value: any) => {
+    setSettings(prev => {
+      if (!prev) return null;
+      return {
+        ...prev,
+        reservationSettings: {
+          ...(prev.reservationSettings || {
+            apartadoMinAdvancePercentage: 20,
+            apartadoMaxHoldDays: 30,
+            apartadoAutoReleaseExpiredStock: true,
+            apartadoExpiredAdvancePolicy: 'store_voucher',
+            encargoMinAdvancePercentage: 50,
+            encargoAutoGeneratePurchaseRequisition: true,
+            encargoDefaultLeadDays: 7,
+            encargoCancellationPolicy: 'voucher_only',
+          }),
+          [field]: value
+        }
+      };
+    });
+  };
+
+  const handleReturnSettingsChange = (field: string, value: any) => {
+    setSettings(prev => {
+      if (!prev) return null;
+      return {
+        ...prev,
+        returnSettings: {
+          ...(prev.returnSettings || {
+            allowReturns: true,
+            maxDaysForReturn: 30,
+            requireOriginalInvoice: true,
+            refundMethodPolicy: 'choice_at_counter',
+            requireSupervisorForCashRefund: true,
+            restockFeePercentage: 0,
+          }),
+          [field]: value
+        }
+      };
+    });
+  };
 
   const handleSaveAllSettings = () => {
     if(settings) {
@@ -1218,6 +1260,303 @@ export default function SettingsPage() {
           </div>
           <Button onClick={handleSaveAllSettings} disabled={!isAdmin}>
             Guardar Políticas de Crédito
+          </Button>
+        </CardFooter>
+      </Card>
+
+      {/* Tarjeta de Reglas Comerciales para Apartados vs Encargos */}
+      <Card>
+        <CardHeader>
+          <div className="flex items-center justify-between">
+            <div>
+              <CardTitle className="flex items-center gap-2">
+                <Bookmark className="h-5 w-5 text-amber-600" />
+                Reglas Comerciales de Apartados vs. Encargos
+              </CardTitle>
+              <CardDescription>
+                Diferenciación estricta de políticas para apartados (con stock físico en tienda) y encargos (bajo pedido a proveedor o sin stock).
+              </CardDescription>
+            </div>
+            {!isAdmin && (
+              <div className="flex items-center gap-1.5 text-xs text-amber-600 bg-amber-50 dark:bg-amber-950/40 px-2.5 py-1 rounded-md border border-amber-200">
+                <Lock className="h-3.5 w-3.5" />
+                Solo lectura (Requiere rol Administrador)
+              </div>
+            )}
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-6">
+          {/* Bloque 1: APARTADOS (CON STOCK FÍSICO) */}
+          <div className="p-4 rounded-xl border bg-amber-500/5 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Boxes className="h-4 w-4 text-amber-600" />
+                <span className="font-bold text-sm text-foreground">Reglas para APARTADOS (Con Stock Disponible)</span>
+              </div>
+              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full border border-amber-400 text-amber-700 bg-amber-100/50 dark:text-amber-300 dark:bg-amber-950/30">
+                Reserva física en bodega
+              </span>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Aplica cuando el artículo tiene existencias físicas. El inventario se congela y reserva exclusivamente para este cliente.
+            </p>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold">Anticipo Mínimo Obligatorio (%)</Label>
+                <Input 
+                  type="number"
+                  min="0"
+                  max="100"
+                  value={settings?.reservationSettings?.apartadoMinAdvancePercentage ?? 20}
+                  onChange={(e) => handleReservationSettingsChange('apartadoMinAdvancePercentage', parseFloat(e.target.value) || 0)}
+                  disabled={!isAdmin}
+                  className="font-mono"
+                />
+                <p className="text-[11px] text-muted-foreground">Porcentaje mínimo requerido para congelar y apartar el producto en tienda.</p>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold">Plazo Máximo de Vigencia (Días)</Label>
+                <Input 
+                  type="number"
+                  min="1"
+                  max="180"
+                  value={settings?.reservationSettings?.apartadoMaxHoldDays ?? 30}
+                  onChange={(e) => handleReservationSettingsChange('apartadoMaxHoldDays', parseInt(e.target.value) || 30)}
+                  disabled={!isAdmin}
+                  className="font-mono"
+                />
+                <p className="text-[11px] text-muted-foreground">Días máximos que el cliente tiene para liquidar y retirar el apartado.</p>
+              </div>
+
+              <div className="flex items-center justify-between p-3 border rounded-lg bg-background">
+                <div className="space-y-0.5">
+                  <Label className="text-xs font-semibold">Liberar Stock al Vencer Plazo</Label>
+                  <p className="text-[11px] text-muted-foreground">Devuelve el artículo automáticamente a la venta si el cliente no retira a tiempo.</p>
+                </div>
+                <Switch 
+                  checked={settings?.reservationSettings?.apartadoAutoReleaseExpiredStock ?? true}
+                  onCheckedChange={(checked) => handleReservationSettingsChange('apartadoAutoReleaseExpiredStock', checked)}
+                  disabled={!isAdmin}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold">Destino del Anticipo si Caduca</Label>
+                <Select 
+                  value={settings?.reservationSettings?.apartadoExpiredAdvancePolicy || 'store_voucher'}
+                  onValueChange={(value) => handleReservationSettingsChange('apartadoExpiredAdvancePolicy', value)}
+                  disabled={!isAdmin}
+                >
+                  <SelectTrigger className="text-xs">
+                    <SelectValue placeholder="Seleccionar política..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="store_voucher">Emitir Vale de Tienda (Saldo a favor)</SelectItem>
+                    <SelectItem value="penalty_keep">Retener Anticipo (Penalización por almacenamiento)</SelectItem>
+                    <SelectItem value="cash_refund">Devolver Anticipo en Efectivo</SelectItem>
+                  </SelectContent>
+                </Select>
+                <p className="text-[11px] text-muted-foreground">Tratamiento del anticipo depositado si el apartado expira.</p>
+              </div>
+            </div>
+          </div>
+
+          {/* Bloque 2: ENCARGOS (SIN STOCK / SOBRE PEDIDO A PROVEEDOR) */}
+          <div className="p-4 rounded-xl border bg-blue-500/5 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Truck className="h-4 w-4 text-blue-600" />
+                <span className="font-bold text-sm text-foreground">Reglas para ENCARGOS (Bajo Pedido a Proveedor)</span>
+              </div>
+              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full border border-blue-400 text-blue-700 bg-blue-100/50 dark:text-blue-300 dark:bg-blue-950/30">
+                Abastecimiento especial
+              </span>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Aplica cuando el artículo NO está disponible en sucursal o requiere orden especial al fabricante. No descuenta stock físico local.
+            </p>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold">Anticipo Mínimo Obligatorio (%)</Label>
+                <Input 
+                  type="number"
+                  min="0"
+                  max="100"
+                  value={settings?.reservationSettings?.encargoMinAdvancePercentage ?? 50}
+                  onChange={(e) => handleReservationSettingsChange('encargoMinAdvancePercentage', parseFloat(e.target.value) || 0)}
+                  disabled={!isAdmin}
+                  className="font-mono"
+                />
+                <p className="text-[11px] text-muted-foreground">Exigencia mayor de anticipo al cliente para autorizar el pedido al proveedor.</p>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold">Plazo Estimado de Arribo / Entrega (Días)</Label>
+                <Input 
+                  type="number"
+                  min="1"
+                  max="90"
+                  value={settings?.reservationSettings?.encargoDefaultLeadDays ?? 7}
+                  onChange={(e) => handleReservationSettingsChange('encargoDefaultLeadDays', parseInt(e.target.value) || 7)}
+                  disabled={!isAdmin}
+                  className="font-mono"
+                />
+                <p className="text-[11px] text-muted-foreground">Tiempo promesa estándar para que el pedido arribe y esté disponible.</p>
+              </div>
+
+              <div className="flex items-center justify-between p-3 border rounded-lg bg-background">
+                <div className="space-y-0.5">
+                  <Label className="text-xs font-semibold">Generar Requisición a Compras Automática</Label>
+                  <p className="text-[11px] text-muted-foreground">Genera requisición u orden de compra pendiente de surtido al registrar el encargo.</p>
+                </div>
+                <Switch 
+                  checked={settings?.reservationSettings?.encargoAutoGeneratePurchaseRequisition ?? true}
+                  onCheckedChange={(checked) => handleReservationSettingsChange('encargoAutoGeneratePurchaseRequisition', checked)}
+                  disabled={!isAdmin}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold">Política si el Cliente Cancela el Encargo</Label>
+                <Select 
+                  value={settings?.reservationSettings?.encargoCancellationPolicy || 'voucher_only'}
+                  onValueChange={(value) => handleReservationSettingsChange('encargoCancellationPolicy', value)}
+                  disabled={!isAdmin}
+                >
+                  <SelectTrigger className="text-xs">
+                    <SelectValue placeholder="Seleccionar política..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="voucher_only">Solo Vale de Descuento (No efectivo)</SelectItem>
+                    <SelectItem value="strict_no_refund">Estricta: Sin Reembolso ni Vale (Mercadería pedida a medida)</SelectItem>
+                  </SelectContent>
+                </Select>
+                <p className="text-[11px] text-muted-foreground">Evita pérdidas si el cliente desiste tras pedir la mercadería al proveedor.</p>
+              </div>
+            </div>
+          </div>
+        </CardContent>
+        <CardFooter className="border-t px-6 py-4 flex justify-between items-center bg-muted/20">
+          <div className="text-xs text-muted-foreground">
+            Los apartados y encargos se operan y facturan desde el mostrador TPV y la pestaña de Caja.
+          </div>
+          <Button onClick={handleSaveAllSettings} disabled={!isAdmin}>
+            Guardar Reglas de Apartados y Encargos
+          </Button>
+        </CardFooter>
+      </Card>
+
+      {/* Tarjeta de Políticas de Cambios, Devoluciones y Reembolsos (Vales vs Efectivo) */}
+      <Card>
+        <CardHeader>
+          <div className="flex items-center justify-between">
+            <div>
+              <CardTitle className="flex items-center gap-2">
+                <RotateCcw className="h-5 w-5 text-indigo-600" />
+                Políticas de Cambios, Devoluciones y Reembolsos
+              </CardTitle>
+              <CardDescription>
+                Configura el tratamiento de devoluciones de producto, reingreso al inventario y si los saldos a favor generan Vales de Descuento o Reembolso en Efectivo de Caja.
+              </CardDescription>
+            </div>
+            {!isAdmin && (
+              <div className="flex items-center gap-1.5 text-xs text-amber-600 bg-amber-50 dark:bg-amber-950/40 px-2.5 py-1 rounded-md border border-amber-200">
+                <Lock className="h-3.5 w-3.5" />
+                Solo lectura (Requiere rol Administrador)
+              </div>
+            )}
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold">Forma de Reembolso / Devolución de Saldo a Favor</Label>
+              <Select 
+                value={settings?.returnSettings?.refundMethodPolicy || 'choice_at_counter'}
+                onValueChange={(value) => handleReturnSettingsChange('refundMethodPolicy', value)}
+                disabled={!isAdmin}
+              >
+                <SelectTrigger className="text-xs font-medium">
+                  <SelectValue placeholder="Seleccionar método de reembolso..." />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="choice_at_counter">Elegible en Mostrador (Cajero decide Vale o Efectivo)</SelectItem>
+                  <SelectItem value="voucher_only">Solo Vales de Descuento (No sale dinero de caja)</SelectItem>
+                  <SelectItem value="cash_only">Siempre Reembolso en Efectivo (Salida de caja)</SelectItem>
+                </SelectContent>
+              </Select>
+              <p className="text-[11px] text-muted-foreground">
+                Determina si al haber saldo a favor del cliente se emite un Vale de Descuento (VALE-XXX) para futuras compras o si se egresa dinero de la caja.
+              </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold">Plazo Máximo para Devoluciones (Días tras Compra)</Label>
+              <Input 
+                type="number"
+                min="1"
+                max="365"
+                value={settings?.returnSettings?.maxDaysForReturn ?? 30}
+                onChange={(e) => handleReturnSettingsChange('maxDaysForReturn', parseInt(e.target.value) || 30)}
+                disabled={!isAdmin}
+                className="font-mono"
+              />
+              <p className="text-[11px] text-muted-foreground">Días calendario permitidos para aceptar cambios o devoluciones.</p>
+            </div>
+
+            <div className="flex items-center justify-between p-3 border rounded-lg bg-background">
+              <div className="space-y-0.5">
+                <Label className="text-xs font-semibold">Requerir Supervisor para Devolución en Efectivo</Label>
+                <p className="text-[11px] text-muted-foreground">Exige PIN de autorización de supervisor para entregar dinero físico al cliente.</p>
+              </div>
+              <Switch 
+                checked={settings?.returnSettings?.requireSupervisorForCashRefund ?? true}
+                onCheckedChange={(checked) => handleReturnSettingsChange('requireSupervisorForCashRefund', checked)}
+                disabled={!isAdmin}
+              />
+            </div>
+
+            <div className="flex items-center justify-between p-3 border rounded-lg bg-background">
+              <div className="space-y-0.5">
+                <Label className="text-xs font-semibold">Exigir Factura de Compra Original</Label>
+                <p className="text-[11px] text-muted-foreground">Requiere vincular la devolución a una factura registrada y pagada previamente.</p>
+              </div>
+              <Switch 
+                checked={settings?.returnSettings?.requireOriginalInvoice ?? true}
+                onCheckedChange={(checked) => handleReturnSettingsChange('requireOriginalInvoice', checked)}
+                disabled={!isAdmin}
+              />
+            </div>
+
+            <div className="space-y-1.5 md:col-span-2">
+              <Label className="text-xs font-semibold">Comisión por Reabastecimiento / Deducción (%)</Label>
+              <div className="flex items-center gap-2 max-w-xs">
+                <Input 
+                  type="number"
+                  min="0"
+                  max="50"
+                  value={settings?.returnSettings?.restockFeePercentage ?? 0}
+                  onChange={(e) => handleReturnSettingsChange('restockFeePercentage', parseFloat(e.target.value) || 0)}
+                  disabled={!isAdmin}
+                  className="font-mono"
+                />
+                <span className="text-xs font-bold text-muted-foreground">%</span>
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Porcentaje deducible del reembolso en concepto de gastos administrativos o depreciación de empaque (0% = reembolso total).
+              </p>
+            </div>
+          </div>
+        </CardContent>
+        <CardFooter className="border-t px-6 py-4 flex justify-between items-center bg-muted/20">
+          <div className="text-xs text-muted-foreground">
+            Los cambios y devoluciones se operan en el módulo de <strong>Facturación (/invoicing)</strong> sobre cada factura emitida.
+          </div>
+          <Button onClick={handleSaveAllSettings} disabled={!isAdmin}>
+            Guardar Políticas de Devolución
           </Button>
         </CardFooter>
       </Card>

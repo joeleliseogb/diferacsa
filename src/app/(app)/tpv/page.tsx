@@ -1894,13 +1894,19 @@ function TPVContent() {
     
     const stockInSelectedWarehouse = product.stock.find(s => s.warehouseId.toString() === selectedWarehouseId)?.quantity || 0;
     const price = getProductPriceForTier(product, activePriceTier);
+    const initialType = stockInSelectedWarehouse > 0 ? 'apartado' : 'encargo';
+
+    const minAdvancePct = initialType === 'apartado'
+        ? (settings?.reservationSettings?.apartadoMinAdvancePercentage ?? 20)
+        : (settings?.reservationSettings?.encargoMinAdvancePercentage ?? 50);
+    const suggestedAdvance = ((1 * price) * minAdvancePct) / 100;
 
     setReservationState({
         product,
-        type: stockInSelectedWarehouse > 0 ? 'apartado' : 'encargo',
+        type: initialType,
         quantity: 1,
         price,
-        advancePayment: 0
+        advancePayment: Math.round(suggestedAdvance * 100) / 100
     });
     setIsReservationModalOpen(true);
   };
@@ -1913,21 +1919,40 @@ function TPVContent() {
         toast({ title: "Cantidad inválida", variant: "destructive" });
         return;
     }
+
+    const totalAmount = quantity * price;
+    const minAdvancePct = type === 'apartado'
+        ? (settings?.reservationSettings?.apartadoMinAdvancePercentage ?? 20)
+        : (settings?.reservationSettings?.encargoMinAdvancePercentage ?? 50);
+    const minRequiredAdvance = (totalAmount * minAdvancePct) / 100;
+
+    if (advancePayment < minRequiredAdvance) {
+        toast({
+            title: "Anticipo Insuficiente",
+            description: `El ${type === 'apartado' ? 'apartado' : 'encargo'} requiere un anticipo mínimo del ${minAdvancePct}% (Q${minRequiredAdvance.toFixed(2)}).`,
+            variant: "destructive"
+        });
+        return;
+    }
     
     const sku = product.codes.find(c => c.type === 'SKU')?.value || `prod-${product.id}`;
+    const holdDays = settings?.reservationSettings?.apartadoMaxHoldDays ?? 30;
+    const leadDays = settings?.reservationSettings?.encargoDefaultLeadDays ?? 7;
 
     const newReservation: Omit<Reservation, 'id'> = {
         type: type,
         customerId: selectedCustomerId,
         date: new Date().toISOString().split('T')[0],
-        expiryDate: type === 'apartado' ? addDays(new Date(), 30).toISOString().split('T')[0] : undefined,
+        expiryDate: type === 'apartado' ? addDays(new Date(), holdDays).toISOString().split('T')[0] : undefined,
         status: type === 'apartado' ? 'Pendiente' : 'Esperando Surtido',
         products: [{ sku, name: product.name, qty: quantity, price }],
-        totalAmount: quantity * price,
+        totalAmount,
         advancePayment,
-        remainingBalance: (quantity * price) - advancePayment,
+        remainingBalance: totalAmount - advancePayment,
         warehouseId: selectedWarehouseId,
-        notes: `Creado desde TPV por ${currentUser.name}`
+        notes: type === 'apartado'
+            ? `Apartado con reserva física en bodega por ${holdDays} días (hasta ${format(addDays(new Date(), holdDays), 'dd/MM/yyyy')})`
+            : `Encargo bajo pedido con promesa de entrega en ${leadDays} días (estimado ${format(addDays(new Date(), leadDays), 'dd/MM/yyyy')}). Solicitud de compra generada.`
     };
     
     const savedReservation = await saveReservation(selectedCustomerId, newReservation);
@@ -4154,38 +4179,200 @@ function TPVContent() {
           </div>
       </div>
       <Dialog open={isReservationModalOpen} onOpenChange={setIsReservationModalOpen}>
-            <DialogContent>
+            <DialogContent className="sm:max-w-lg">
                 <DialogHeader>
-                    <DialogTitle>Crear Apartado o Encargo</DialogTitle>
+                    <DialogTitle className="flex items-center gap-2">
+                        <Bookmark className="h-5 w-5 text-primary" />
+                        Crear Apartado o Encargo Comercial
+                    </DialogTitle>
                     <DialogDescription>
-                        Para: {reservationState?.product?.name}
+                        {reservationState?.product?.name} • Cliente: <strong className="text-foreground">{selectedCustomer?.name || 'Cliente'}</strong>
                     </DialogDescription>
                 </DialogHeader>
-                {reservationState && (
-                    <div className="py-4 space-y-4">
-                        <Badge>{reservationState.type === 'apartado' ? 'Apartado (en stock)' : 'Encargo (sin stock)'}</Badge>
-                        <div className="grid grid-cols-2 gap-4">
-                            <div className="space-y-2">
-                                <Label htmlFor="res-qty">Cantidad</Label>
-                                <Input id="res-qty" type="number" min="1" value={reservationState.quantity} onChange={(e) => setReservationState({ ...reservationState, quantity: parseInt(e.target.value) || 1 })}/>
+                {reservationState && (() => {
+                    const isApartado = reservationState.type === 'apartado';
+                    const total = reservationState.quantity * reservationState.price;
+                    const minPct = isApartado
+                        ? (settings?.reservationSettings?.apartadoMinAdvancePercentage ?? 20)
+                        : (settings?.reservationSettings?.encargoMinAdvancePercentage ?? 50);
+                    const minAdvance = (total * minPct) / 100;
+                    const holdDays = settings?.reservationSettings?.apartadoMaxHoldDays ?? 30;
+                    const leadDays = settings?.reservationSettings?.encargoDefaultLeadDays ?? 7;
+                    const remaining = Math.max(0, total - (reservationState.advancePayment || 0));
+
+                    return (
+                        <div className="py-2 space-y-4">
+                            {/* Selector de Tipo de Operación */}
+                            <div className="grid grid-cols-2 gap-2 p-1 bg-muted/40 rounded-xl border">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        const newMin = (total * (settings?.reservationSettings?.apartadoMinAdvancePercentage ?? 20)) / 100;
+                                        setReservationState({ ...reservationState, type: 'apartado', advancePayment: Math.round(newMin * 100) / 100 });
+                                    }}
+                                    className={cn(
+                                        "py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all",
+                                        isApartado
+                                            ? "bg-background text-amber-700 dark:text-amber-300 shadow-xs border border-amber-300"
+                                            : "text-muted-foreground hover:text-foreground"
+                                    )}
+                                >
+                                    <Boxes className="h-4 w-4 text-amber-600" />
+                                    Apartado (Con Stock)
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        const newMin = (total * (settings?.reservationSettings?.encargoMinAdvancePercentage ?? 50)) / 100;
+                                        setReservationState({ ...reservationState, type: 'encargo', advancePayment: Math.round(newMin * 100) / 100 });
+                                    }}
+                                    className={cn(
+                                        "py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all",
+                                        !isApartado
+                                            ? "bg-background text-blue-700 dark:text-blue-300 shadow-xs border border-blue-300"
+                                            : "text-muted-foreground hover:text-foreground"
+                                    )}
+                                >
+                                    <Truck className="h-4 w-4 text-blue-600" />
+                                    Encargo (Bajo Pedido)
+                                </button>
                             </div>
-                             <div className="space-y-2">
-                                <Label htmlFor="res-price">Precio Unitario (Q)</Label>
-                                <Input id="res-price" type="number" min="0" value={reservationState.price} onChange={(e) => setReservationState({ ...reservationState, price: parseFloat(e.target.value) || 0 })}/>
+
+                            {/* Banner Informativo de Reglas Comerciales Activas */}
+                            {isApartado ? (
+                                <div className="p-3 rounded-xl border border-amber-200 bg-amber-500/10 space-y-1 text-xs">
+                                    <div className="flex items-center justify-between font-semibold text-amber-900 dark:text-amber-200">
+                                        <span>Regla de Apartado Activa</span>
+                                        <Badge variant="outline" className="text-[10px] bg-background">Reserva física</Badge>
+                                    </div>
+                                    <p className="text-[11px] text-amber-800 dark:text-amber-300">
+                                        Congela stock local por <strong>{holdDays} días</strong> (vigente hasta {format(addDays(new Date(), holdDays), 'dd/MM/yyyy')}). Anticipo mínimo requerido: <strong>{minPct}%</strong> (Q{minAdvance.toFixed(2)}).
+                                    </p>
+                                </div>
+                            ) : (
+                                <div className="p-3 rounded-xl border border-blue-200 bg-blue-500/10 space-y-1 text-xs">
+                                    <div className="flex items-center justify-between font-semibold text-blue-900 dark:text-blue-200">
+                                        <span>Regla de Encargo Especial Activa</span>
+                                        <Badge variant="outline" className="text-[10px] bg-background">Bajo pedido</Badge>
+                                    </div>
+                                    <p className="text-[11px] text-blue-800 dark:text-blue-300">
+                                        Producto sin stock local. Genera requisición a compras con promesa de arribo en <strong>{leadDays} días hábiles</strong>. Anticipo mínimo requerido: <strong>{minPct}%</strong> (Q{minAdvance.toFixed(2)}).
+                                    </p>
+                                </div>
+                            )}
+
+                            {/* Campos de Cantidad y Precio */}
+                            <div className="grid grid-cols-2 gap-3">
+                                <div className="space-y-1.5">
+                                    <Label htmlFor="res-qty" className="text-xs font-semibold">Cantidad</Label>
+                                    <Input 
+                                        id="res-qty" 
+                                        type="number" 
+                                        min="1" 
+                                        value={reservationState.quantity} 
+                                        onChange={(e) => {
+                                            const qty = parseInt(e.target.value) || 1;
+                                            const newTotal = qty * reservationState.price;
+                                            const newMin = (newTotal * minPct) / 100;
+                                            setReservationState({ 
+                                                ...reservationState, 
+                                                quantity: qty,
+                                                advancePayment: Math.max(reservationState.advancePayment, Math.round(newMin * 100) / 100)
+                                            });
+                                        }}
+                                        className="font-mono text-sm"
+                                    />
+                                </div>
+                                <div className="space-y-1.5">
+                                    <Label htmlFor="res-price" className="text-xs font-semibold">Precio Unitario (Q)</Label>
+                                    <Input 
+                                        id="res-price" 
+                                        type="number" 
+                                        min="0" 
+                                        step="0.01"
+                                        value={reservationState.price} 
+                                        onChange={(e) => setReservationState({ ...reservationState, price: parseFloat(e.target.value) || 0 })}
+                                        className="font-mono text-sm"
+                                    />
+                                </div>
+                            </div>
+
+                            {/* Campo de Anticipo y Accesos Rápidos */}
+                            <div className="space-y-1.5 p-3 rounded-xl border bg-muted/20">
+                                <div className="flex items-center justify-between flex-wrap gap-1">
+                                    <Label htmlFor="res-advance" className="text-xs font-semibold">
+                                        Anticipo a Registrar (Q)
+                                    </Label>
+                                    <div className="flex items-center gap-1">
+                                        <Button 
+                                            type="button" 
+                                            variant="outline" 
+                                            size="sm" 
+                                            className="h-6 text-[10px] px-2"
+                                            onClick={() => setReservationState({ ...reservationState, advancePayment: Math.round(minAdvance * 100) / 100 })}
+                                        >
+                                            Mínimo ({minPct}%)
+                                        </Button>
+                                        <Button 
+                                            type="button" 
+                                            variant="outline" 
+                                            size="sm" 
+                                            className="h-6 text-[10px] px-2"
+                                            onClick={() => setReservationState({ ...reservationState, advancePayment: Math.round((total * 0.5) * 100) / 100 })}
+                                        >
+                                            50%
+                                        </Button>
+                                        <Button 
+                                            type="button" 
+                                            variant="outline" 
+                                            size="sm" 
+                                            className="h-6 text-[10px] px-2"
+                                            onClick={() => setReservationState({ ...reservationState, advancePayment: Math.round(total * 100) / 100 })}
+                                        >
+                                            Total
+                                        </Button>
+                                    </div>
+                                </div>
+                                <Input 
+                                    id="res-advance" 
+                                    type="number" 
+                                    min="0" 
+                                    step="0.01" 
+                                    value={reservationState.advancePayment} 
+                                    onChange={(e) => setReservationState({ ...reservationState, advancePayment: parseFloat(e.target.value) || 0 })}
+                                    className="font-mono text-base font-bold bg-background"
+                                />
+                                {reservationState.advancePayment < minAdvance && (
+                                    <p className="text-[11px] text-destructive font-medium flex items-center gap-1">
+                                        <AlertTriangle className="h-3 w-3" />
+                                        El anticipo es menor al {minPct}% obligatorio (mínimo Q{minAdvance.toFixed(2)}).
+                                    </p>
+                                )}
+                            </div>
+
+                            {/* Resumen de Valores Financieros */}
+                            <div className="p-3 rounded-xl border bg-card grid grid-cols-3 gap-2 text-center text-xs">
+                                <div>
+                                    <span className="text-muted-foreground block text-[10px] uppercase font-semibold">Total</span>
+                                    <span className="font-bold font-mono text-sm text-foreground">Q{total.toFixed(2)}</span>
+                                </div>
+                                <div>
+                                    <span className="text-muted-foreground block text-[10px] uppercase font-semibold">Anticipo</span>
+                                    <span className="font-bold font-mono text-sm text-emerald-600">Q{(reservationState.advancePayment || 0).toFixed(2)}</span>
+                                </div>
+                                <div>
+                                    <span className="text-muted-foreground block text-[10px] uppercase font-semibold">Saldo Restante</span>
+                                    <span className="font-bold font-mono text-sm text-destructive">Q{remaining.toFixed(2)}</span>
+                                </div>
                             </div>
                         </div>
-                        <div className="space-y-2">
-                            <Label htmlFor="res-advance">Anticipo (Q)</Label>
-                            <Input id="res-advance" type="number" min="0" value={reservationState.advancePayment} onChange={(e) => setReservationState({ ...reservationState, advancePayment: parseFloat(e.target.value) || 0 })}/>
-                        </div>
-                        <div className="font-bold text-lg text-right">
-                            Total: Q{(reservationState.quantity * reservationState.price).toFixed(2)}
-                        </div>
-                    </div>
-                )}
-                <DialogFooter>
+                    );
+                })()}
+                <DialogFooter className="pt-2 border-t">
                     <Button variant="outline" onClick={() => setIsReservationModalOpen(false)}>Cancelar</Button>
-                    <Button onClick={handleConfirmReservation}>Confirmar</Button>
+                    <Button onClick={handleConfirmReservation} className="bg-primary font-semibold">
+                        Confirmar Registro
+                    </Button>
                 </DialogFooter>
             </DialogContent>
       </Dialog>

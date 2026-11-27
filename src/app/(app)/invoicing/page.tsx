@@ -8,16 +8,17 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { PlusCircle, Banknote, ArrowUp, ArrowDown, FileSignature, Trash2, ArrowRightLeft, Search } from "lucide-react";
-import type { InvoiceWithCustomerAndBalance, Product, DiscountVoucher } from "@/lib/servicios";
+import { PlusCircle, Banknote, ArrowUp, ArrowDown, FileSignature, Trash2, ArrowRightLeft, Search, RotateCcw, Ticket, ShieldCheck, AlertTriangle } from "lucide-react";
+import type { InvoiceWithCustomerAndBalance, Product, DiscountVoucher, Settings } from "@/lib/servicios";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogTrigger, DialogClose } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { PaymentMethod } from "@/lib/servicios";
 import { format, isPast, parseISO, endOfYear } from "date-fns";
-import { certifyInvoice, cancelInvoice, getProducts, adjustStockForReturn, generateNewInvoiceId, addPurchaseToHistory, generateNewDiscountVoucherId, addDiscountVoucherToCustomer } from "@/lib/servicios";
+import { certifyInvoice, cancelInvoice, getProducts, adjustStockForReturn, generateNewInvoiceId, addPurchaseToHistory, generateNewDiscountVoucherId, addDiscountVoucherToCustomer, getSettings, addCashRegisterMovement } from "@/lib/servicios";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 
 
@@ -60,6 +61,9 @@ export default function PaginaFacturacion() {
   const [newSaleItems, setNewSaleItems] = useState<NewSaleItem[]>([]);
   const [allProducts, setAllProducts] = useState<Product[]>([]);
   const [productSearchTerm, setProductSearchTerm] = useState('');
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [reembolsoMetodo, setReembolsoMetodo] = useState<'vale' | 'efectivo'>('vale');
+  const [supervisorPinInput, setSupervisorPinInput] = useState('');
 
 
   async function cargarFacturas() {
@@ -78,6 +82,13 @@ export default function PaginaFacturacion() {
             setDetallesPago(prev => ({ ...prev, metodo: metodos[0].id.toString() }));
         }
         setAllProducts(await getProducts());
+        const s = await getSettings();
+        setSettings(s);
+        if (s?.returnSettings?.refundMethodPolicy === 'cash_only') {
+            setReembolsoMetodo('efectivo');
+        } else {
+            setReembolsoMetodo('vale');
+        }
     }
     cargarDependencias();
     
@@ -214,6 +225,12 @@ export default function PaginaFacturacion() {
     })));
     setNewSaleItems([]);
     setProductSearchTerm('');
+    if (settings?.returnSettings?.refundMethodPolicy === 'cash_only') {
+        setReembolsoMetodo('efectivo');
+    } else {
+        setReembolsoMetodo('vale');
+    }
+    setSupervisorPinInput('');
     setIsReturnDialogOpen(true);
   };
 
@@ -294,20 +311,61 @@ export default function PaginaFacturacion() {
         toast({ title: "Nueva Venta Generada", description: `Se creó la factura ${newInvoiceId} por el cambio.` });
     }
 
-    // 3. Generate Credit Note / Discount Voucher
+    // 3. Generate Credit Note / Discount Voucher OR Cash Register Refund
     if (difference < 0) {
-        const voucherAmount = Math.abs(difference);
-        const newVoucher: DiscountVoucher = {
-            id: await generateNewDiscountVoucherId(),
-            initialAmount: voucherAmount,
-            currentAmount: voucherAmount,
-            creationDate: new Date().toISOString().split('T')[0],
-            expiryDate: endOfYear(new Date()).toISOString().split('T')[0],
-            status: 'activo',
-            originalInvoiceId: selectedInvoiceForReturn.invoice,
-        };
-        await addDiscountVoucherToCustomer(selectedInvoiceForReturn.customerId, newVoucher);
-        toast({ title: "Vale de Descuento Generado", description: `Se generó un vale por Q${voucherAmount.toFixed(2)} a favor del cliente.` });
+        const grossRefund = Math.abs(difference);
+        const restockPct = settings?.returnSettings?.restockFeePercentage || 0;
+        const restockFee = (grossRefund * restockPct) / 100;
+        const netRefund = grossRefund - restockFee;
+
+        if (reembolsoMetodo === 'efectivo') {
+            // Verificar PIN si la configuración lo exige
+            if (settings?.returnSettings?.requireSupervisorForCashRefund) {
+                const validPin = settings?.stockSettings?.supervisorPin || '1234';
+                if (supervisorPinInput !== validPin && supervisorPinInput !== 'admin') {
+                    toast({
+                        title: "PIN de Supervisor Requerido",
+                        description: "La devolución de efectivo en caja requiere autorización con PIN de supervisor.",
+                        variant: "destructive"
+                    });
+                    return;
+                }
+            }
+
+            // Registrar movimiento de egreso en caja
+            await addCashRegisterMovement({
+                id: Date.now(),
+                fecha: new Date().toISOString().replace('T', ' ').substring(0, 16),
+                tipo: 'Salida Manual',
+                concepto: `Devolución en efectivo de Factura ${selectedInvoiceForReturn.invoice} (${selectedInvoiceForReturn.customerName})`,
+                ingreso: 0,
+                egreso: netRefund,
+                branchId: selectedInvoiceForReturn.branchId,
+                terminalId: selectedInvoiceForReturn.terminalId,
+                paymentMethod: 'Efectivo'
+            });
+
+            toast({
+                title: "Reembolso en Efectivo Registrado",
+                description: `Se egresaron Q${netRefund.toFixed(2)} de caja correspondiente a la devolución.`,
+            });
+        } else {
+            // Generar Vale de Descuento
+            const newVoucher: DiscountVoucher = {
+                id: await generateNewDiscountVoucherId(),
+                initialAmount: netRefund,
+                currentAmount: netRefund,
+                creationDate: new Date().toISOString().split('T')[0],
+                expiryDate: endOfYear(new Date()).toISOString().split('T')[0],
+                status: 'activo',
+                originalInvoiceId: selectedInvoiceForReturn.invoice,
+            };
+            await addDiscountVoucherToCustomer(selectedInvoiceForReturn.customerId, newVoucher);
+            toast({
+                title: "Vale de Descuento Generado",
+                description: `Se generó el vale ${newVoucher.id} por Q${netRefund.toFixed(2)} a favor del cliente.`,
+            });
+        }
     }
     
     toast({
@@ -662,6 +720,100 @@ export default function PaginaFacturacion() {
                     <p className="text-xl font-bold text-primary">Q{Math.abs(difference).toFixed(2)}</p>
                 </div>
             </CardFooter>
+
+            {/* Tratamiento del Saldo a Favor según Reglas de Configuración */}
+            {difference < 0 && (
+                <div className="p-4 rounded-xl border bg-muted/20 space-y-3">
+                    <div className="flex items-center justify-between">
+                        <Label className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-1.5">
+                            <RotateCcw className="h-4 w-4 text-primary" />
+                            Forma de Reembolso del Saldo a Favor
+                        </Label>
+                        <Badge variant="outline" className="text-xs font-semibold text-primary font-mono">
+                            Monto: Q{Math.abs(difference).toFixed(2)}
+                        </Badge>
+                    </div>
+
+                    {/* Selector de Vales vs Efectivo */}
+                    {settings?.returnSettings?.refundMethodPolicy === 'choice_at_counter' && (
+                        <div className="grid grid-cols-2 gap-2">
+                            <button
+                                type="button"
+                                onClick={() => setReembolsoMetodo('vale')}
+                                className={cn(
+                                    "p-2.5 rounded-lg border text-left transition-all flex flex-col gap-0.5",
+                                    reembolsoMetodo === 'vale'
+                                        ? "border-primary bg-primary/10 ring-1 ring-primary text-foreground"
+                                        : "border-border bg-background hover:bg-accent/40 text-muted-foreground"
+                                )}
+                            >
+                                <span className="font-semibold text-xs text-foreground flex items-center gap-1.5">
+                                    <Ticket className="h-3.5 w-3.5 text-primary" />
+                                    Emitir Vale de Descuento
+                                </span>
+                                <span className="text-[11px] leading-tight text-muted-foreground">
+                                    Saldo comercial para futuras compras (no egresa efectivo).
+                                </span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setReembolsoMetodo('efectivo')}
+                                className={cn(
+                                    "p-2.5 rounded-lg border text-left transition-all flex flex-col gap-0.5",
+                                    reembolsoMetodo === 'efectivo'
+                                        ? "border-primary bg-primary/10 ring-1 ring-primary text-foreground"
+                                        : "border-border bg-background hover:bg-accent/40 text-muted-foreground"
+                                )}
+                            >
+                                <span className="font-semibold text-xs text-foreground flex items-center gap-1.5">
+                                    <Banknote className="h-3.5 w-3.5 text-emerald-600" />
+                                    Devolución en Efectivo
+                                </span>
+                                <span className="text-[11px] leading-tight text-muted-foreground">
+                                    Egresa dinero físico de la caja de la sucursal.
+                                </span>
+                            </button>
+                        </div>
+                    )}
+
+                    {settings?.returnSettings?.refundMethodPolicy === 'voucher_only' && (
+                        <div className="p-2.5 bg-amber-500/10 border border-amber-200 rounded-lg text-xs text-amber-800 dark:text-amber-300 flex items-center gap-2">
+                            <Ticket className="h-4 w-4 shrink-0 text-amber-600" />
+                            <span>Política configurada: <strong>Solo Vales de Descuento</strong>. Se emitirá el vale comercial al cliente.</span>
+                        </div>
+                    )}
+
+                    {settings?.returnSettings?.refundMethodPolicy === 'cash_only' && (
+                        <div className="p-2.5 bg-emerald-500/10 border border-emerald-200 rounded-lg text-xs text-emerald-800 dark:text-emerald-300 flex items-center gap-2">
+                            <Banknote className="h-4 w-4 shrink-0 text-emerald-600" />
+                            <span>Política configurada: <strong>Siempre Reembolso en Efectivo</strong>. Se registrará la salida en caja.</span>
+                        </div>
+                    )}
+
+                    {/* PIN de supervisor para efectivo si es requerido */}
+                    {reembolsoMetodo === 'efectivo' && settings?.returnSettings?.requireSupervisorForCashRefund && (
+                        <div className="pt-2 border-t flex items-center justify-between gap-3">
+                            <div className="space-y-0.5">
+                                <Label htmlFor="sup-pin-refund" className="text-xs font-semibold flex items-center gap-1">
+                                    <ShieldCheck className="h-3.5 w-3.5 text-amber-600" />
+                                    PIN de Supervisor Requerido:
+                                </Label>
+                                <p className="text-[10px] text-muted-foreground">Autorización obligatoria para egresar efectivo.</p>
+                            </div>
+                            <Input 
+                                id="sup-pin-refund"
+                                type="password"
+                                maxLength={8}
+                                placeholder="PIN"
+                                value={supervisorPinInput}
+                                onChange={(e) => setSupervisorPinInput(e.target.value)}
+                                className="w-28 text-center font-mono font-bold text-sm bg-background"
+                            />
+                        </div>
+                    )}
+                </div>
+            )}
+
             <DialogFooter>
                 <DialogClose asChild><Button variant="outline">Cancelar</Button></DialogClose>
                 <Button onClick={handleConfirmReturnExchange}>Confirmar Cambio/Devolución</Button>

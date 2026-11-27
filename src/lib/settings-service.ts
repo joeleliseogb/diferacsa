@@ -107,6 +107,29 @@ export interface CreditControlSettings {
   authorizedRolesToGrantCredit: ('Admin' | 'Gerente General' | 'Gerente de Ventas')[];
 }
 
+export interface ReservationControlSettings {
+  // APARTADOS (Con stock físico disponible en almacén)
+  apartadoMinAdvancePercentage: number; // Porcentaje mínimo de anticipo (ej: 20%)
+  apartadoMaxHoldDays: number; // Vigencia máxima en días del apartado (ej: 30 días)
+  apartadoAutoReleaseExpiredStock: boolean; // Liberar stock físico a la venta si vence el plazo
+  apartadoExpiredAdvancePolicy: 'store_voucher' | 'penalty_keep' | 'cash_refund'; // Destino del anticipo si expira (Vale, Penalización, Devolución)
+
+  // ENCARGOS (Sin stock disponible / Pedido especial a proveedor)
+  encargoMinAdvancePercentage: number; // Porcentaje mínimo obligatorio para encargo especial (ej: 50%)
+  encargoAutoGeneratePurchaseRequisition: boolean; // Generar solicitud a compras / OC al proveedor automáticamente
+  encargoDefaultLeadDays: number; // Días estimados para recepción y entrega al cliente (ej: 7 días)
+  encargoCancellationPolicy: 'voucher_only' | 'strict_no_refund'; // Política en caso de cancelación del cliente
+}
+
+export interface ReturnExchangeSettings {
+  allowReturns: boolean; // Permitir cambios y devoluciones
+  maxDaysForReturn: number; // Plazo máximo en días tras la compra (ej: 30 días)
+  requireOriginalInvoice: boolean; // Exigir factura original de compra
+  refundMethodPolicy: 'choice_at_counter' | 'voucher_only' | 'cash_only'; // Política: Vale de tienda, Efectivo en caja o Elegible en mostrador
+  requireSupervisorForCashRefund: boolean; // Si se devuelve efectivo en caja, exigir PIN o autorización de supervisor
+  restockFeePercentage: number; // % de cobro por reabastecimiento o depreciación (ej: 0%)
+}
+
 export interface Settings {
   companyInfo: CompanyInfo;
   branches: Branch[];
@@ -121,6 +144,8 @@ export interface Settings {
   posSettings: PosSettings;
   stockSettings?: StockControlSettings;
   creditSettings?: CreditControlSettings;
+  reservationSettings?: ReservationControlSettings;
+  returnSettings?: ReturnExchangeSettings;
   cashRegisterWorkflow: 'flexible' | 'strict';
   permissionsByRole: Record<UserRole, Permission[]>;
   showDashboardAssistant: boolean;
@@ -274,6 +299,24 @@ const initialSettings: Settings = {
     minScoreForCredit: 70,
     authorizedRolesToGrantCredit: ['Admin', 'Gerente General', 'Gerente de Ventas'],
   },
+  reservationSettings: {
+    apartadoMinAdvancePercentage: 20,
+    apartadoMaxHoldDays: 30,
+    apartadoAutoReleaseExpiredStock: true,
+    apartadoExpiredAdvancePolicy: 'store_voucher',
+    encargoMinAdvancePercentage: 50,
+    encargoAutoGeneratePurchaseRequisition: true,
+    encargoDefaultLeadDays: 7,
+    encargoCancellationPolicy: 'voucher_only',
+  },
+  returnSettings: {
+    allowReturns: true,
+    maxDaysForReturn: 30,
+    requireOriginalInvoice: true,
+    refundMethodPolicy: 'choice_at_counter',
+    requireSupervisorForCashRefund: true,
+    restockFeePercentage: 0,
+  },
   cashRegisterWorkflow: 'flexible',
   permissionsByRole: initialPermissions,
   showDashboardAssistant: false,
@@ -359,6 +402,30 @@ function sanitizeSettings(settings: Settings): Settings {
     }
   } else {
     settings.creditSettings = JSON.parse(JSON.stringify(initialSettings.creditSettings));
+  }
+
+  if (settings.reservationSettings) {
+    if (settings.reservationSettings.apartadoMinAdvancePercentage === undefined) settings.reservationSettings.apartadoMinAdvancePercentage = 20;
+    if (settings.reservationSettings.apartadoMaxHoldDays === undefined) settings.reservationSettings.apartadoMaxHoldDays = 30;
+    if (settings.reservationSettings.apartadoAutoReleaseExpiredStock === undefined) settings.reservationSettings.apartadoAutoReleaseExpiredStock = true;
+    if (!settings.reservationSettings.apartadoExpiredAdvancePolicy) settings.reservationSettings.apartadoExpiredAdvancePolicy = 'store_voucher';
+    if (settings.reservationSettings.encargoMinAdvancePercentage === undefined) settings.reservationSettings.encargoMinAdvancePercentage = 50;
+    if (settings.reservationSettings.encargoAutoGeneratePurchaseRequisition === undefined) settings.reservationSettings.encargoAutoGeneratePurchaseRequisition = true;
+    if (settings.reservationSettings.encargoDefaultLeadDays === undefined) settings.reservationSettings.encargoDefaultLeadDays = 7;
+    if (!settings.reservationSettings.encargoCancellationPolicy) settings.reservationSettings.encargoCancellationPolicy = 'voucher_only';
+  } else {
+    settings.reservationSettings = JSON.parse(JSON.stringify(initialSettings.reservationSettings));
+  }
+
+  if (settings.returnSettings) {
+    if (settings.returnSettings.allowReturns === undefined) settings.returnSettings.allowReturns = true;
+    if (settings.returnSettings.maxDaysForReturn === undefined) settings.returnSettings.maxDaysForReturn = 30;
+    if (settings.returnSettings.requireOriginalInvoice === undefined) settings.returnSettings.requireOriginalInvoice = true;
+    if (!settings.returnSettings.refundMethodPolicy) settings.returnSettings.refundMethodPolicy = 'choice_at_counter';
+    if (settings.returnSettings.requireSupervisorForCashRefund === undefined) settings.returnSettings.requireSupervisorForCashRefund = true;
+    if (settings.returnSettings.restockFeePercentage === undefined) settings.returnSettings.restockFeePercentage = 0;
+  } else {
+    settings.returnSettings = JSON.parse(JSON.stringify(initialSettings.returnSettings));
   }
 
   // Sincronización automática de permisos por rol para nuevos módulos
