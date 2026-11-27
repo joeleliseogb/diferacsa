@@ -35,7 +35,7 @@ export const getAllInvoices = () => customerService.getAllInvoices();
 export const certifyInvoice = (customerId: string, invoiceId: string) => customerService.certifyInvoice(customerId, invoiceId);
 export const cancelInvoice = (invoice: customerService.InvoiceWithCustomerAndBalance) => customerService.cancelInvoice(invoice);
 export const registerPayment = (customerId: string, invoiceId: string, paymentAmount: number, paymentMethod: string, documentNumber?: string) => customerService.registerPayment(customerId, invoiceId, paymentAmount, paymentMethod, documentNumber);
-export const registerBulkPayment = (customerId: string, totalPayment: number, paymentMethod: string, documentNumber?: string) => customerService.registerBulkPayment(customerId, totalPayment, paymentMethod, documentNumber);
+export const registerBulkPayment = (customerId: string, totalPayment: number, paymentMethod: string, documentNumber?: string, strategy: 'fifo' | 'lifo' = 'fifo') => customerService.registerBulkPayment(customerId, totalPayment, paymentMethod, documentNumber, strategy);
 export const addDiscountVoucherToCustomer = (customerId: string, voucher: DiscountVoucher) => customerService.addDiscountVoucherToCustomer(customerId, voucher);
 export const getAllReservations = () => customerService.getAllReservations();
 export const saveReservation = (customerId: string, reservationData: Omit<Reservation, 'id'> | Reservation) => customerService.saveReservation(customerId, reservationData);

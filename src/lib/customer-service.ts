@@ -837,7 +837,7 @@ export interface BulkPaymentResult {
 }
 
 
-export async function registerBulkPayment(customerId: string, totalPayment: number, paymentMethod: string, documentNumber?: string): Promise<BulkPaymentResult> {
+export async function registerBulkPayment(customerId: string, totalPayment: number, paymentMethod: string, documentNumber?: string, strategy: 'fifo' | 'lifo' = 'fifo'): Promise<BulkPaymentResult> {
     await ensureDataIsSeeded();
     if (customerId === '0') throw new Error("Cannot apply bulk payment to default customer.");
 
@@ -860,7 +860,11 @@ export async function registerBulkPayment(customerId: string, totalPayment: numb
 
     const pendingInvoices = (customer.purchaseHistory || [])
         .filter(p => p.status === 'Pendiente de Pago' || p.status === 'Pago Parcial' || p.status === 'Certificado')
-        .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+        .sort((a, b) => {
+            const timeA = new Date(a.date).getTime();
+            const timeB = new Date(b.date).getTime();
+            return strategy === 'lifo' ? timeB - timeA : timeA - timeB;
+        });
 
     for (const invoice of pendingInvoices) {
         if (remainingPayment <= 0) break;

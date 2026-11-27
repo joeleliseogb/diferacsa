@@ -8,7 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { PlusCircle, DollarSign, ArrowUp, ArrowDown, Banknote, Search, FileText, Printer, LockKeyholeOpen, PiggyBank, Receipt, History, WalletCards, LogOut, HandCoins, HardHat, Coins, CheckCircle2, AlertTriangle, Eye, EyeOff, Scale, ShieldCheck, Clock, User, Check, Building, FileCheck } from "lucide-react";
+import { PlusCircle, DollarSign, ArrowUp, ArrowDown, Banknote, Search, FileText, Printer, LockKeyholeOpen, PiggyBank, Receipt, History, WalletCards, LogOut, HandCoins, HardHat, Coins, CheckCircle2, AlertTriangle, Eye, EyeOff, Scale, ShieldCheck, Clock, User, Check, Building, FileCheck, ArrowLeftRight, Layers } from "lucide-react";
 import type { Branch, PaymentMethod, PurchaseOrderWithSupplier, PosTerminal, CompanyInfo, Closure, Movement, InvoiceWithCustomerAndBalance, PosSettings, Settings, Customer, BulkPaymentResult, Supplier, BulkSupplierPaymentResult, ReservationWithDetails } from "@/lib/servicios";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -61,6 +61,7 @@ export default function PaginaCajero() {
     const [dialogoAbonoAbierto, setDialogoAbonoAbierto] = useState(false);
     const [clienteAbono, setClienteAbono] = useState<Customer | null>(null);
     const [montoAbono, setMontoAbono] = useState('');
+    const [estrategiaAbono, setEstrategiaAbono] = useState<'fifo' | 'lifo'>('fifo');
 
     const [dialogoAbonoProveedorAbierto, setDialogoAbonoProveedorAbierto] = useState(false);
     const [proveedorAbono, setProveedorAbono] = useState<Supplier | null>(null);
@@ -655,7 +656,7 @@ export default function PaginaCajero() {
                 imprimirReciboActual();
             }
         } else {
-            const paymentResult = await registerBulkPayment(clienteAbono.id, amount, selectedMethod.name, detallesPago.documentNumber);
+            const paymentResult = await registerBulkPayment(clienteAbono.id, amount, selectedMethod.name, detallesPago.documentNumber, estrategiaAbono);
             
             await addCashRegisterMovement({
                 id: Date.now(),
@@ -1740,7 +1741,7 @@ export default function PaginaCajero() {
                       /* PASO 2: DETALLE DE DEUDA, FACTURAS PENDIENTES Y PAGO */
                       <div className="space-y-4">
                           {/* Tarjeta del Cliente Seleccionado */}
-                          <div className="p-3.5 rounded-xl border bg-card flex items-center justify-between gap-4">
+                          <div className="p-3.5 rounded-xl border bg-card flex items-center justify-between gap-4 shadow-xs">
                               <div className="space-y-0.5">
                                   <div className="flex items-center gap-2">
                                       <Building className="h-4 w-4 text-primary" />
@@ -1748,191 +1749,277 @@ export default function PaginaCajero() {
                                       <Badge variant="outline" className="text-xs">NIT: {clienteAbono.nit || 'C/F'}</Badge>
                                   </div>
                                   <div className="text-xs text-muted-foreground">
-                                      Deuda Total Acumulada: <span className="font-bold text-destructive font-mono">Q{deudaTotalClienteActual.toFixed(2)}</span>
+                                      Deuda Total Acumulada: <span className="font-bold text-destructive font-mono text-sm">Q{deudaTotalClienteActual.toFixed(2)}</span>
                                   </div>
                               </div>
                               <Button 
-                                  variant="ghost" 
+                                  variant="outline" 
                                   size="sm" 
-                                  className="h-8 text-xs text-muted-foreground hover:text-foreground"
+                                  className="h-8 px-3 text-xs font-semibold border-primary/40 text-primary hover:bg-primary hover:text-primary-foreground shadow-xs flex items-center gap-1.5 transition-colors shrink-0"
                                   onClick={() => {
                                       setClienteAbono(null);
                                       setFacturaSeleccionadaAbonoId('all');
                                       setMontoAbono('');
                                   }}
                               >
+                                  <ArrowLeftRight className="h-3.5 w-3.5" />
                                   Cambiar Cliente
                               </Button>
                           </div>
 
-                          {/* Selección de Destino del Abono */}
+                          {/* SECCIÓN 1: DATOS DEL PAGO Y ESTRATEGIA (AL INICIO COMO PIDIÓ EL USUARIO) */}
+                          <div className="p-3.5 rounded-xl border bg-muted/20 space-y-3">
+                              <div className="flex items-center justify-between">
+                                  <Label className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-1.5">
+                                      <DollarSign className="h-4 w-4 text-primary" />
+                                      Datos del Pago
+                                  </Label>
+                                  {facturaSeleccionadaAbonoId === 'all' ? (
+                                      <Badge variant="secondary" className="text-xs font-medium text-primary">
+                                          Abono a Cuenta General por Lotes
+                                      </Badge>
+                                  ) : (
+                                      <div className="flex items-center gap-2">
+                                          <Badge variant="outline" className="text-xs font-mono border-primary text-primary">
+                                              Factura {facturaSeleccionadaAbonoId}
+                                          </Badge>
+                                          <Button 
+                                              type="button" 
+                                              variant="ghost" 
+                                              size="sm" 
+                                              className="h-6 text-[11px] text-muted-foreground hover:text-foreground"
+                                              onClick={() => {
+                                                  setFacturaSeleccionadaAbonoId('all');
+                                                  setMontoAbono(deudaTotalClienteActual.toFixed(2));
+                                              }}
+                                          >
+                                              Volver a Abono por Lote
+                                          </Button>
+                                      </div>
+                                  )}
+                              </div>
+
+                              {/* Formulario de Pago */}
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                  <div className="space-y-1.5">
+                                      <div className="flex items-center justify-between">
+                                          <Label htmlFor="monto-abono" className="text-xs font-semibold">Monto a Abonar (Q)</Label>
+                                          <div className="flex gap-1.5">
+                                              <Button 
+                                                  type="button" 
+                                                  variant="outline" 
+                                                  size="sm" 
+                                                  className="h-6 text-[10px] px-2 font-semibold"
+                                                  onClick={() => {
+                                                      if (facturaSeleccionadaAbonoId && facturaSeleccionadaAbonoId !== 'all') {
+                                                          const inv = facturasClienteActual.find(f => f.invoice === facturaSeleccionadaAbonoId);
+                                                          if (inv) setMontoAbono(inv.remaining.toFixed(2));
+                                                      } else {
+                                                          setMontoAbono(deudaTotalClienteActual.toFixed(2));
+                                                      }
+                                                  }}
+                                              >
+                                                  Total
+                                              </Button>
+                                              <Button 
+                                                  type="button" 
+                                                  variant="outline" 
+                                                  size="sm" 
+                                                  className="h-6 text-[10px] px-2 font-semibold"
+                                                  onClick={() => {
+                                                      const base = (facturaSeleccionadaAbonoId && facturaSeleccionadaAbonoId !== 'all')
+                                                          ? (facturasClienteActual.find(f => f.invoice === facturaSeleccionadaAbonoId)?.remaining || 0)
+                                                          : deudaTotalClienteActual;
+                                                      setMontoAbono((base / 2).toFixed(2));
+                                                  }}
+                                              >
+                                                  50%
+                                              </Button>
+                                          </div>
+                                      </div>
+                                      <Input 
+                                          id="monto-abono" 
+                                          type="number" 
+                                          step="0.01"
+                                          value={montoAbono} 
+                                          onChange={(e) => setMontoAbono(e.target.value)} 
+                                          className="font-mono text-base font-bold bg-background" 
+                                          placeholder="0.00"
+                                      />
+                                  </div>
+
+                                  <div className="space-y-1.5">
+                                      <Label htmlFor="metodo-abono" className="text-xs font-semibold">Método de Pago</Label>
+                                      <Select value={detallesPago.metodo} onValueChange={(value) => setDetallesPago(prev => ({...prev, metodo: value}))}>
+                                          <SelectTrigger id="metodo-abono" className="text-sm bg-background">
+                                              <SelectValue placeholder="Seleccionar método..."/>
+                                          </SelectTrigger>
+                                          <SelectContent>
+                                              {metodosPago.map(metodo => (
+                                                  <SelectItem key={metodo.id} value={metodo.id.toString()}>
+                                                      {metodo.name}
+                                                  </SelectItem>
+                                              ))}
+                                          </SelectContent>
+                                      </Select>
+                                  </div>
+
+                                  {mostrarCampoDocumento && (
+                                      <div className="sm:col-span-2 space-y-1.5">
+                                          <Label htmlFor="documentNumber-abono" className="text-xs font-semibold">No. Documento / Referencia Bancaria</Label>
+                                          <Input
+                                              id="documentNumber-abono"
+                                              value={detallesPago.documentNumber}
+                                              onChange={(e) => setDetallesPago(prev => ({...prev, documentNumber: e.target.value}))}
+                                              placeholder="Ej: Depósito No. 981245, Cheque Banrural #5031"
+                                              className="bg-background"
+                                          />
+                                      </div>
+                                  )}
+                              </div>
+
+                              {/* Selector de Estrategia de Aplicación por Lote (cuando es Abono General) */}
+                              {facturaSeleccionadaAbonoId === 'all' && (
+                                  <div className="pt-2 border-t space-y-1.5">
+                                      <div className="flex items-center justify-between">
+                                          <Label className="text-xs font-semibold flex items-center gap-1.5 text-foreground">
+                                              <Layers className="h-3.5 w-3.5 text-primary" />
+                                              ¿Cómo deseas aplicar el abono a las facturas por lotes?
+                                          </Label>
+                                          <Badge variant="outline" className="text-[10px] uppercase font-semibold text-primary">
+                                              {estrategiaAbono === 'fifo' ? 'FIFO (Más Antiguas Primero)' : 'LIFO (Más Recientes Primero)'}
+                                          </Badge>
+                                      </div>
+                                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                          <button
+                                              type="button"
+                                              onClick={() => setEstrategiaAbono('fifo')}
+                                              className={cn(
+                                                  "p-2.5 rounded-lg border text-left transition-all flex flex-col gap-0.5",
+                                                  estrategiaAbono === 'fifo'
+                                                      ? "border-primary bg-primary/10 ring-1 ring-primary text-foreground"
+                                                      : "border-border bg-background hover:bg-accent/40 text-muted-foreground"
+                                              )}
+                                          >
+                                              <div className="flex items-center justify-between w-full">
+                                                  <span className="font-semibold text-xs text-foreground flex items-center gap-1.5">
+                                                      <span className={cn("w-2 h-2 rounded-full", estrategiaAbono === 'fifo' ? "bg-primary" : "bg-muted-foreground")} />
+                                                      FIFO: Más Antiguas Primero
+                                                  </span>
+                                                  <Badge variant="secondary" className="text-[9px] px-1.5 py-0 h-4">Recomendado</Badge>
+                                              </div>
+                                              <span className="text-[11px] leading-tight text-muted-foreground">
+                                                  Liquida primero facturas vencidas o con mayor antigüedad para sanear mora.
+                                              </span>
+                                          </button>
+                                          <button
+                                              type="button"
+                                              onClick={() => setEstrategiaAbono('lifo')}
+                                              className={cn(
+                                                  "p-2.5 rounded-lg border text-left transition-all flex flex-col gap-0.5",
+                                                  estrategiaAbono === 'lifo'
+                                                      ? "border-primary bg-primary/10 ring-1 ring-primary text-foreground"
+                                                      : "border-border bg-background hover:bg-accent/40 text-muted-foreground"
+                                              )}
+                                          >
+                                              <div className="flex items-center justify-between w-full">
+                                                  <span className="font-semibold text-xs text-foreground flex items-center gap-1.5">
+                                                      <span className={cn("w-2 h-2 rounded-full", estrategiaAbono === 'lifo' ? "bg-primary" : "bg-muted-foreground")} />
+                                                      LIFO: Más Recientes Primero
+                                                  </span>
+                                              </div>
+                                              <span className="text-[11px] leading-tight text-muted-foreground">
+                                                  Amortiza primero compras nuevas o no vencidas hasta agotar el monto.
+                                              </span>
+                                          </button>
+                                      </div>
+                                  </div>
+                              )}
+                          </div>
+
+                          {/* SECCIÓN 2: FACTURAS PENDIENTES (ABAJO, DENTRO DE SCROLLAREA PARA NO EMPUJAR EL FORMULARIO) */}
                           <div className="space-y-2">
                               <div className="flex items-center justify-between">
                                   <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                                      Facturas Pendientes del Cliente ({facturasClienteActual.length})
+                                      Facturas Pendientes ({facturasClienteActual.length})
                                   </Label>
-                                  <Button 
-                                      type="button" 
-                                      variant={facturaSeleccionadaAbonoId === 'all' ? 'default' : 'outline'}
-                                      size="sm"
-                                      className="h-7 text-xs"
-                                      onClick={() => {
-                                          setFacturaSeleccionadaAbonoId('all');
-                                          setMontoAbono(deudaTotalClienteActual.toFixed(2));
-                                      }}
-                                  >
-                                      Abonar a Toda la Cuenta (Saldo General)
-                                  </Button>
+                                  <span className="text-[11px] text-muted-foreground">
+                                      Haz clic en una factura si deseas liquidar una en específico
+                                  </span>
                               </div>
 
-                              <div className="border rounded-xl overflow-hidden">
-                                  <Table>
-                                      <TableHeader>
-                                          <TableRow className="bg-muted/30">
-                                              <TableHead className="w-10"></TableHead>
-                                              <TableHead className="text-xs">Factura</TableHead>
-                                              <TableHead className="text-xs">Vendedor</TableHead>
-                                              <TableHead className="text-xs">Terminal</TableHead>
-                                              <TableHead className="text-xs">Vencimiento</TableHead>
-                                              <TableHead className="text-xs text-right">Saldo Factura</TableHead>
-                                          </TableRow>
-                                      </TableHeader>
-                                      <TableBody>
-                                          {facturasClienteActual.length === 0 ? (
-                                              <TableRow>
-                                                  <TableCell colSpan={6} className="text-center py-4 text-xs text-muted-foreground">
-                                                      No hay facturas desglosadas; el abono se aplicará directamente al saldo acumulado del cliente.
-                                                  </TableCell>
+                              <div className="border rounded-xl overflow-hidden bg-card">
+                                  <ScrollArea className="max-h-[200px]">
+                                      <Table>
+                                          <TableHeader>
+                                              <TableRow className="bg-muted/30 sticky top-0 z-10">
+                                                  <TableHead className="w-10"></TableHead>
+                                                  <TableHead className="text-xs">Factura</TableHead>
+                                                  <TableHead className="text-xs">Vendedor</TableHead>
+                                                  <TableHead className="text-xs">Terminal</TableHead>
+                                                  <TableHead className="text-xs">Vencimiento</TableHead>
+                                                  <TableHead className="text-xs text-right">Saldo Factura</TableHead>
                                               </TableRow>
-                                          ) : (
-                                              facturasClienteActual.map((f) => {
-                                                  const diasInfo = getDiasVencimiento(f.dueDate);
-                                                  const esSeleccionada = facturaSeleccionadaAbonoId === f.invoice;
-                                                  return (
-                                                      <TableRow 
-                                                          key={f.invoice}
-                                                          className={cn("cursor-pointer hover:bg-muted/40", esSeleccionada && "bg-primary/10")}
-                                                          onClick={() => {
-                                                              setFacturaSeleccionadaAbonoId(f.invoice);
-                                                              setMontoAbono(f.remaining.toFixed(2));
-                                                          }}
-                                                      >
-                                                          <TableCell className="text-center">
-                                                              <input 
-                                                                  type="radio" 
-                                                                  name="facturaAbono" 
-                                                                  checked={esSeleccionada}
-                                                                  onChange={() => {
-                                                                      setFacturaSeleccionadaAbonoId(f.invoice);
-                                                                      setMontoAbono(f.remaining.toFixed(2));
-                                                                  }}
-                                                                  className="cursor-pointer"
-                                                              />
-                                                          </TableCell>
-                                                          <TableCell className="font-mono font-medium text-xs">{f.invoice}</TableCell>
-                                                          <TableCell className="text-xs">
-                                                              <div className="flex items-center gap-1 text-muted-foreground">
-                                                                  <User className="h-3 w-3" />
-                                                                  <span>{f.sellerName || 'Joel Eliseo'}</span>
-                                                              </div>
-                                                          </TableCell>
-                                                          <TableCell className="text-xs">
-                                                              <Badge variant="outline" className="text-[10px]">T-{f.terminalId || '1'}</Badge>
-                                                          </TableCell>
-                                                          <TableCell className="text-xs">
-                                                              <span className={cn("text-[11px] font-medium flex items-center gap-1", diasInfo.esVencida ? "text-destructive" : "text-amber-600")}>
-                                                                  <Clock className="h-3 w-3" />
-                                                                  {diasInfo.texto}
-                                                              </span>
-                                                          </TableCell>
-                                                          <TableCell className="text-right font-mono font-bold text-xs text-destructive">
-                                                              Q{f.remaining.toFixed(2)}
-                                                          </TableCell>
-                                                      </TableRow>
-                                                  );
-                                              })
-                                          )}
-                                      </TableBody>
-                                  </Table>
+                                          </TableHeader>
+                                          <TableBody>
+                                              {facturasClienteActual.length === 0 ? (
+                                                  <TableRow>
+                                                      <TableCell colSpan={6} className="text-center py-4 text-xs text-muted-foreground">
+                                                          No hay facturas desglosadas; el abono se aplicará directamente al saldo acumulado del cliente.
+                                                      </TableCell>
+                                                  </TableRow>
+                                              ) : (
+                                                  facturasClienteActual.map((f) => {
+                                                      const diasInfo = getDiasVencimiento(f.dueDate);
+                                                      const esSeleccionada = facturaSeleccionadaAbonoId === f.invoice;
+                                                      return (
+                                                          <TableRow 
+                                                              key={f.invoice}
+                                                              className={cn("cursor-pointer hover:bg-muted/40 transition-colors", esSeleccionada && "bg-primary/10")}
+                                                              onClick={() => {
+                                                                  setFacturaSeleccionadaAbonoId(f.invoice);
+                                                                  setMontoAbono(f.remaining.toFixed(2));
+                                                              }}
+                                                          >
+                                                              <TableCell className="text-center">
+                                                                  <input 
+                                                                      type="radio" 
+                                                                      name="facturaAbono" 
+                                                                      checked={esSeleccionada}
+                                                                      onChange={() => {
+                                                                          setFacturaSeleccionadaAbonoId(f.invoice);
+                                                                          setMontoAbono(f.remaining.toFixed(2));
+                                                                      }}
+                                                                      className="cursor-pointer"
+                                                                  />
+                                                              </TableCell>
+                                                              <TableCell className="font-mono font-medium text-xs">{f.invoice}</TableCell>
+                                                              <TableCell className="text-xs">
+                                                                  <div className="flex items-center gap-1 text-muted-foreground">
+                                                                      <User className="h-3 w-3" />
+                                                                      <span>{f.sellerName || 'Joel Eliseo'}</span>
+                                                                  </div>
+                                                              </TableCell>
+                                                              <TableCell className="text-xs">
+                                                                  <Badge variant="outline" className="text-[10px]">T-{f.terminalId || '1'}</Badge>
+                                                              </TableCell>
+                                                              <TableCell className="text-xs">
+                                                                  <span className={cn("text-[11px] font-medium flex items-center gap-1", diasInfo.esVencida ? "text-destructive" : "text-amber-600")}>
+                                                                      <Clock className="h-3 w-3" />
+                                                                      {diasInfo.texto}
+                                                                  </span>
+                                                              </TableCell>
+                                                              <TableCell className="text-right font-mono font-bold text-xs text-destructive">
+                                                                  Q{f.remaining.toFixed(2)}
+                                                              </TableCell>
+                                                          </TableRow>
+                                                      );
+                                                  })
+                                              )}
+                                          </TableBody>
+                                      </Table>
+                                  </ScrollArea>
                               </div>
-                          </div>
-
-                          {/* Formulario de Pago */}
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t">
-                              <div className="space-y-1.5">
-                                  <div className="flex items-center justify-between">
-                                      <Label htmlFor="monto-abono" className="text-xs font-semibold">Monto a Abonar (Q)</Label>
-                                      <div className="flex gap-1.5">
-                                          <Button 
-                                              type="button" 
-                                              variant="outline" 
-                                              size="sm" 
-                                              className="h-6 text-[10px] px-2"
-                                              onClick={() => {
-                                                  if (facturaSeleccionadaAbonoId && facturaSeleccionadaAbonoId !== 'all') {
-                                                      const inv = facturasClienteActual.find(f => f.invoice === facturaSeleccionadaAbonoId);
-                                                      if (inv) setMontoAbono(inv.remaining.toFixed(2));
-                                                  } else {
-                                                      setMontoAbono(deudaTotalClienteActual.toFixed(2));
-                                                  }
-                                              }}
-                                          >
-                                              Total
-                                          </Button>
-                                          <Button 
-                                              type="button" 
-                                              variant="outline" 
-                                              size="sm" 
-                                              className="h-6 text-[10px] px-2"
-                                              onClick={() => {
-                                                  const base = (facturaSeleccionadaAbonoId && facturaSeleccionadaAbonoId !== 'all')
-                                                      ? (facturasClienteActual.find(f => f.invoice === facturaSeleccionadaAbonoId)?.remaining || 0)
-                                                      : deudaTotalClienteActual;
-                                                  setMontoAbono((base / 2).toFixed(2));
-                                              }}
-                                          >
-                                              50%
-                                          </Button>
-                                      </div>
-                                  </div>
-                                  <Input 
-                                      id="monto-abono" 
-                                      type="number" 
-                                      step="0.01"
-                                      value={montoAbono} 
-                                      onChange={(e) => setMontoAbono(e.target.value)} 
-                                      className="font-mono text-base font-bold" 
-                                      placeholder="0.00"
-                                  />
-                              </div>
-
-                              <div className="space-y-1.5">
-                                  <Label htmlFor="metodo-abono" className="text-xs font-semibold">Método de Pago</Label>
-                                  <Select value={detallesPago.metodo} onValueChange={(value) => setDetallesPago(prev => ({...prev, metodo: value}))}>
-                                      <SelectTrigger id="metodo-abono" className="text-sm">
-                                          <SelectValue placeholder="Seleccionar método..."/>
-                                      </SelectTrigger>
-                                      <SelectContent>
-                                          {metodosPago.map(metodo => (
-                                              <SelectItem key={metodo.id} value={metodo.id.toString()}>
-                                                  {metodo.name}
-                                              </SelectItem>
-                                          ))}
-                                      </SelectContent>
-                                  </Select>
-                              </div>
-
-                              {mostrarCampoDocumento && (
-                                  <div className="sm:col-span-2 space-y-1.5">
-                                      <Label htmlFor="documentNumber-abono" className="text-xs font-semibold">No. Documento / Referencia Bancaria</Label>
-                                      <Input
-                                          id="documentNumber-abono"
-                                          value={detallesPago.documentNumber}
-                                          onChange={(e) => setDetallesPago(prev => ({...prev, documentNumber: e.target.value}))}
-                                          placeholder="Ej: Depósito No. 981245, Cheque Banrural #5031"
-                                      />
-                                  </div>
-                              )}
                           </div>
                       </div>
                   )}
