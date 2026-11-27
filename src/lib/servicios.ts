@@ -268,6 +268,7 @@ export type { ParkedSale, Movement, Closure } from './cash-register-service';
 
 
 // Re-export types
+export { allTerminalTypes, terminalTypesCanSellDefault } from './settings-service';
 export type * from './data';
 export type * from './product-data';
 export type * from './supplier-data';

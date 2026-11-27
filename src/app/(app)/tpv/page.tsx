@@ -336,11 +336,9 @@ function TPVContent() {
     const settingsData = await getPosSettings();
     setPosSettings(settingsData);
 
-    if (settingsData.parkedSalesMode === 'individual') {
-        setParkedSales(await getParkedSales(currentUser.name));
-    } else {
-        setParkedSales(await getParkedSales());
-    }
+    const branchFilter = selectedBranchId || '1';
+    const sales = await getParkedSales({ branchId: branchFilter });
+    setParkedSales(sales);
   }
 
   useEffect(() => {
@@ -429,6 +427,15 @@ function TPVContent() {
     if (!selectedBranch) return [];
     return terminals.filter(t => t.branch === selectedBranch.name);
   }, [selectedBranchId, branches, terminals]);
+
+  const currentTerminal = useMemo(() => {
+    return filteredTerminals.find(t => t.id.toString() === selectedTerminalId) || null;
+  }, [filteredTerminals, selectedTerminalId]);
+
+  const canTerminalSell = useMemo(() => {
+    if (!currentTerminal) return true;
+    return currentTerminal.canSell !== false;
+  }, [currentTerminal]);
 
   const filteredWarehouses = useMemo(() => {
     if (!selectedBranchId) return warehouses;
@@ -1432,17 +1439,29 @@ function TPVContent() {
     }
   };
     
+  const handleRemoveCartItem = (sku: string, warehouseId: string) => {
+    setCart(prev => prev.filter(item => !(item.sku === sku && item.warehouseId === warehouseId)));
+    toast({
+      title: "Producto Eliminado",
+      description: "El artículo ha sido removido del carrito de venta.",
+    });
+  };
+
   const handleUpdateCartItem = (sku: string, warehouseId: string, field: 'qty' | 'price', value: number) => {
     const product = products.find(p => p.codes.some(c => c.value === sku));
     if (!product && !sku.startsWith('GEN-')) return;
     
     if (field === 'qty') {
-        let newQuantity = Math.max(1, Math.floor(value) || 1);
-        
-        if (newQuantity <= 0) {
-            setCart(cart.filter(item => !(item.sku === sku && item.warehouseId === warehouseId)));
+        if (value <= 0 || isNaN(value)) {
+            setCart(prev => prev.filter(item => !(item.sku === sku && item.warehouseId === warehouseId)));
+            toast({
+              title: "Producto Eliminado",
+              description: "El artículo ha sido removido del carrito de venta.",
+            });
             return;
         }
+
+        let newQuantity = Math.max(1, Math.floor(value));
 
         if (product && !product.isService) {
             const stockAtWarehouse = (product.stock.find(s => s.warehouseId.toString() === warehouseId)?.quantity || 0) - (product.reservedStock || 0);
@@ -1535,6 +1554,15 @@ function TPVContent() {
     if (cart.length === 0) {
         toast({ title: "Carrito vacío", description: "Añade productos para guardar la venta.", variant: "destructive" });
         return;
+    }
+
+    if (!canTerminalSell) {
+      toast({
+        title: "Terminal no autorizada para ventas",
+        description: `La terminal '${currentTerminal?.name || 'Actual'}' está clasificada como '${currentTerminal?.terminalType || 'Operativa'}' y no tiene autorización para emitir ventas. Seleccione una terminal TPV o Caja en la cabecera.`,
+        variant: "destructive"
+      });
+      return;
     }
 
     let saleStatus: Purchase['status'] = 'Pendiente de Pago';
@@ -1654,6 +1682,15 @@ function TPVContent() {
     if (cart.length === 0) {
         toast({ title: "Carrito vacío", description: "Añade productos para cobrar.", variant: "destructive" });
         return;
+    }
+
+    if (!canTerminalSell) {
+      toast({
+        title: "Terminal no autorizada para ventas",
+        description: `La terminal '${currentTerminal?.name || 'Actual'}' está clasificada como '${currentTerminal?.terminalType || 'Operativa'}' y no tiene autorización para emitir ventas. Seleccione una terminal TPV o Caja en la cabecera.`,
+        variant: "destructive"
+      });
+      return;
     }
 
     const policy = settings?.creditSettings?.policyOnLimitOrOverdue || 'allow_cash_only';
@@ -1816,29 +1853,60 @@ function TPVContent() {
     setSelectedCustomerId(defaultCustomer.id);
   }
 
+  const canResumeSale = (sale: ParkedSale): boolean => {
+    const policy = posSettings?.parkedSalesResumePolicy || 'all_sellers';
+    if (policy === 'all_sellers') return true;
+    const isSupervisorUser = userRole === 'Admin' || userRole === 'Gerente General' || userRole === 'Gerente de Ventas';
+    if (isSupervisorUser) return true;
+    const currentName = user?.name || '';
+    const currentId = user?.id || '';
+    if (sale.salespersonId && currentId && sale.salespersonId === currentId) return true;
+    if (sale.salespersonName && currentName && sale.salespersonName.toLowerCase() === currentName.toLowerCase()) return true;
+    return false;
+  };
+
   const handleParkSale = async () => {
     if (cart.length === 0) {
       toast({ title: "Carrito vacío", description: "Añade productos para aparcar la venta.", variant: "destructive" });
       return;
     }
 
+    const currentBranch = branches.find(b => b.id.toString() === selectedBranchId);
+    const currentTerminal = filteredTerminals.find(t => t.id.toString() === selectedTerminalId);
+    const salespersonName = user?.name || 'Joel Eliseo';
+
     const saleToPark: Omit<ParkedSale, 'id' | 'timestamp'> = {
         customerId: selectedCustomerId,
         customerName: selectedCustomer.name,
-        salespersonName: currentUser.name,
+        salespersonName: salespersonName,
+        salespersonId: user?.id,
+        branchId: selectedBranchId,
+        branchName: currentBranch?.name || 'Casa Matriz',
         terminalId: selectedTerminalId,
+        terminalName: currentTerminal?.name || 'Terminal Principal',
         cart: cart,
         total: cartTotal,
     };
 
     await saveParkedSale(saleToPark);
-    toast({ title: "Venta Aparcada", description: `La venta para ${selectedCustomer.name} ha sido guardada.`});
+    toast({ 
+      title: "Venta Aparcada", 
+      description: `La venta para ${selectedCustomer.name} ha sido guardada por ${salespersonName}.`
+    });
     setCart([]);
     setSelectedCustomerId(defaultCustomer.id);
     await loadParkedSales();
-  }
+  };
   
   const handleResumeSale = async (sale: ParkedSale) => {
+    if (!canResumeSale(sale)) {
+      toast({
+        title: "Venta Restringida",
+        description: `Esta venta fue aparcada por "${sale.salespersonName}". La configuración actual de la empresa solo permite que el autor o un supervisor retome la venta.`,
+        variant: "destructive"
+      });
+      return;
+    }
     if (cart.length > 0) {
         const confirm = window.confirm("Tienes una venta en curso. ¿Estás seguro que quieres descartarla y retomar la venta aparcada?");
         if (!confirm) return;
@@ -1851,10 +1919,10 @@ function TPVContent() {
     }));
     setCart(resumedCart);
     await deleteParkedSale(sale.id);
-    toast({ title: "Venta Retomada", description: `Se ha cargado la venta de ${sale.customerName}.` });
+    toast({ title: "Venta Retomada", description: `Se ha cargado la venta de ${sale.customerName} aparcada por ${sale.salespersonName}.` });
     setParkedSalesDialogOpen(false);
     await loadParkedSales();
-  }
+  };
 
   const handleShowProductDetail = (product: Product, e: React.MouseEvent) => {
     e.stopPropagation(); // Evita que se añada al carrito
@@ -2692,7 +2760,15 @@ function TPVContent() {
                                 </TableCell>
                                 <TableCell className="text-right font-mono text-xs py-2 px-1 whitespace-nowrap">Q{(item.price * item.qty).toFixed(2)}</TableCell>
                                 <TableCell className="py-2 px-1 text-center">
-                                    <Button variant="ghost" size="icon" className="h-6 w-6 text-muted-foreground hover:text-destructive shrink-0" onClick={() => handleUpdateCartItem(item.sku, item.warehouseId, 'qty', 0)}><Trash2 className="h-3.5 w-3.5"/></Button>
+                                    <Button 
+                                      variant="ghost" 
+                                      size="icon" 
+                                      className="h-6 w-6 text-muted-foreground hover:text-destructive shrink-0 cursor-pointer" 
+                                      title="Quitar línea del carrito"
+                                      onClick={() => handleRemoveCartItem(item.sku, item.warehouseId)}
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5"/>
+                                    </Button>
                                 </TableCell>
                             </TableRow>
                           );
@@ -2717,12 +2793,25 @@ function TPVContent() {
                     <span className="font-mono">Q{cartTotal.toFixed(2)}</span>
                  </div>
                  <div className="w-full flex flex-col gap-2 pt-1">
+                    {!canTerminalSell && (
+                      <div className="w-full p-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200 text-xs flex items-start gap-2 animate-in fade-in duration-200">
+                        <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" />
+                        <div className="flex-1">
+                          <span className="font-semibold block">Terminal no autorizada para emitir ventas</span>
+                          <span className="text-[11px] opacity-90 leading-tight block mt-0.5">
+                            La terminal activa <strong className="font-medium underline">{currentTerminal?.name || 'Seleccionada'}</strong> ({currentTerminal?.terminalType || 'Operativa'}) no está habilitada para facturar ni cobrar. Cambie en el encabezado a una terminal de <span className="font-semibold">Caja</span> o <span className="font-semibold">TPV</span>.
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
                     {/* Boton principal de cobro/finalizacion segun configuracion del administrador */}
                     {posSettings?.checkoutWorkflow === 'direct_cash' ? (
                       <div className="flex gap-1.5 w-full">
                         <Button 
                           onClick={handleCashSale} 
-                          className="flex-1 h-10 font-bold text-sm shadow-sm bg-emerald-600 hover:bg-emerald-700 text-white"
+                          disabled={!canTerminalSell || cart.length === 0}
+                          className="flex-1 h-10 font-bold text-sm shadow-sm bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50"
                         >
                           <Banknote className="mr-2 h-4 w-4" />
                           Cobrar en Efectivo (Q{cartTotal.toFixed(2)})
@@ -2731,7 +2820,17 @@ function TPVContent() {
                           variant="outline" 
                           size="icon" 
                           className="h-10 w-10 shrink-0" 
-                          onClick={() => setIsFinishSaleDialogOpen(true)} 
+                          onClick={() => {
+                            if (!canTerminalSell) {
+                              toast({
+                                title: "Terminal no autorizada",
+                                description: `La terminal "${currentTerminal?.name}" no está destinada a ventas. Cambie a una terminal autorizada (Caja o TPV).`,
+                                variant: "destructive"
+                              });
+                              return;
+                            }
+                            setIsFinishSaleDialogOpen(true);
+                          }} 
                           title="Mas opciones de finalizacion"
                         >
                           <MoreVertical className="h-4 w-4" />
@@ -2741,7 +2840,8 @@ function TPVContent() {
                       <div className="flex gap-1.5 w-full">
                         <Button 
                           onClick={() => handleSaveSale('pending')} 
-                          className="flex-1 h-10 font-bold text-sm shadow-sm bg-sky-600 hover:bg-sky-700 text-white"
+                          disabled={!canTerminalSell || cart.length === 0}
+                          className="flex-1 h-10 font-bold text-sm shadow-sm bg-sky-600 hover:bg-sky-700 text-white disabled:opacity-50"
                         >
                           <Clock className="mr-2 h-4 w-4" />
                           Enviar a Caja Central (Q{cartTotal.toFixed(2)})
@@ -2750,7 +2850,17 @@ function TPVContent() {
                           variant="outline" 
                           size="icon" 
                           className="h-10 w-10 shrink-0" 
-                          onClick={() => setIsFinishSaleDialogOpen(true)} 
+                          onClick={() => {
+                            if (!canTerminalSell) {
+                              toast({
+                                title: "Terminal no autorizada",
+                                description: `La terminal "${currentTerminal?.name}" no está destinada a ventas. Cambie a una terminal autorizada (Caja o TPV).`,
+                                variant: "destructive"
+                              });
+                              return;
+                            }
+                            setIsFinishSaleDialogOpen(true);
+                          }} 
                           title="Mas opciones de finalizacion"
                         >
                           <MoreVertical className="h-4 w-4" />
@@ -2758,8 +2868,19 @@ function TPVContent() {
                       </div>
                     ) : (
                       <Button 
-                        onClick={() => setIsFinishSaleDialogOpen(true)} 
-                        className="w-full h-10 font-bold text-sm shadow-sm"
+                        onClick={() => {
+                          if (!canTerminalSell) {
+                            toast({
+                              title: "Terminal no autorizada",
+                              description: `La terminal "${currentTerminal?.name}" no está destinada a ventas. Cambie a una terminal autorizada (Caja o TPV).`,
+                              variant: "destructive"
+                            });
+                            return;
+                          }
+                          setIsFinishSaleDialogOpen(true);
+                        }} 
+                        disabled={!canTerminalSell || cart.length === 0}
+                        className="w-full h-10 font-bold text-sm shadow-sm disabled:opacity-50"
                       >
                         <Wallet className="mr-2 h-4 w-4" />
                         Finalizar Venta
@@ -3105,26 +3226,125 @@ function TPVContent() {
               <span className="font-semibold">Ventas Aparcadas:</span> {parkedSales.length} guardadas
             </TooltipContent>
           </Tooltip>
-          <DialogContent>
+          <DialogContent className="max-w-2xl sm:max-w-3xl border border-border bg-card shadow-2xl rounded-2xl">
             <DialogHeader>
-              <DialogTitle>Ventas Aparcadas</DialogTitle>
-              <DialogDescription>Selecciona una venta para retomarla.</DialogDescription>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b pb-3">
+                <div>
+                  <DialogTitle className="flex items-center gap-2 text-lg">
+                    <FolderClock className="h-5 w-5 text-amber-500" />
+                    Ventas Aparcadas
+                    <Badge variant="outline" className="text-xs font-normal ml-1">
+                      {branches.find(b => b.id.toString() === selectedBranchId)?.name || 'Sucursal Actual'}
+                    </Badge>
+                  </DialogTitle>
+                  <DialogDescription className="mt-1 text-xs">
+                    {posSettings?.parkedSalesResumePolicy === 'only_author' ? (
+                      <span className="flex items-center gap-1 text-amber-600 dark:text-amber-400 font-medium">
+                        <Lock className="h-3 w-3 shrink-0" />
+                        Política activa: Solo el vendedor que aparcó la venta (o administradores) puede retomarla.
+                      </span>
+                    ) : (
+                      <span className="flex items-center gap-1 text-muted-foreground">
+                        <Unlock className="h-3 w-3 shrink-0 text-emerald-600" />
+                        Política activa: Todos los vendedores de esta sucursal pueden retomar ventas aparcadas.
+                      </span>
+                    )}
+                  </DialogDescription>
+                </div>
+                <Badge variant="secondary" className="text-[11px] self-start sm:self-auto font-mono">
+                  {parkedSales.length} {parkedSales.length === 1 ? 'venta' : 'ventas'}
+                </Badge>
+              </div>
             </DialogHeader>
-            <div className="py-4">
-              <ScrollArea className="h-64">
+            <div className="py-2">
+              <ScrollArea className="h-72">
                 <Table>
                   <TableHeader>
-                    <TableRow><TableHead>Cliente</TableHead><TableHead>Vendedor</TableHead><TableHead className="text-right">Total</TableHead><TableHead className="text-right">Acción</TableHead></TableRow>
+                    <TableRow>
+                      <TableHead>Cliente</TableHead>
+                      <TableHead>Vendedor</TableHead>
+                      <TableHead>Terminal</TableHead>
+                      <TableHead>Hora</TableHead>
+                      <TableHead className="text-right">Total</TableHead>
+                      <TableHead className="text-right">Acción</TableHead>
+                    </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {parkedSales.length > 0 ? parkedSales.map(sale => (
-                      <TableRow key={sale.id}>
-                        <TableCell className="font-medium">{sale.customerName}</TableCell>
-                        <TableCell>{sale.salespersonName}</TableCell>
-                        <TableCell className="text-right">Q{sale.total.toFixed(2)}</TableCell>
-                        <TableCell className="text-right"><Button size="sm" onClick={() => handleResumeSale(sale)}>Retomar</Button></TableCell>
+                    {parkedSales.length > 0 ? parkedSales.map(sale => {
+                      const allowed = canResumeSale(sale);
+                      const isOwner = (user?.id && sale.salespersonId === user.id) || 
+                                     (user?.name && sale.salespersonName?.toLowerCase() === user.name.toLowerCase());
+                      const formattedTime = sale.timestamp ? (() => {
+                        try {
+                          return format(new Date(sale.timestamp), 'HH:mm dd/MM');
+                        } catch {
+                          return String(sale.timestamp);
+                        }
+                      })() : '--:--';
+                      return (
+                        <TableRow key={sale.id} className={cn(!allowed && "opacity-60 bg-muted/20")}>
+                          <TableCell className="font-medium text-xs">
+                            <div className="font-semibold">{sale.customerName}</div>
+                            <div className="text-[10px] text-muted-foreground">{sale.cart?.length || 0} ítems</div>
+                          </TableCell>
+                          <TableCell className="text-xs">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <Badge 
+                                variant={isOwner ? "default" : "outline"} 
+                                className={cn(
+                                  "text-[10px] py-0 px-1.5 font-normal",
+                                  isOwner && "bg-primary text-primary-foreground font-semibold"
+                                )}
+                              >
+                                {sale.salespersonName || 'Desconocido'}
+                              </Badge>
+                              {isOwner && <span className="text-[9px] text-emerald-600 dark:text-emerald-400 font-semibold">(Tú)</span>}
+                            </div>
+                          </TableCell>
+                          <TableCell className="text-xs text-muted-foreground">
+                            {sale.terminalName || 'Terminal'}
+                          </TableCell>
+                          <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
+                            {formattedTime}
+                          </TableCell>
+                          <TableCell className="text-right font-mono font-semibold text-xs">
+                            Q{sale.total.toFixed(2)}
+                          </TableCell>
+                          <TableCell className="text-right">
+                            {allowed ? (
+                              <Button 
+                                size="sm" 
+                                className="h-7 text-xs bg-amber-600 hover:bg-amber-700 text-white shadow-xs" 
+                                onClick={() => handleResumeSale(sale)}
+                              >
+                                Retomar
+                              </Button>
+                            ) : (
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <span>
+                                    <Button size="sm" variant="outline" disabled className="h-7 text-xs cursor-not-allowed opacity-60 gap-1 text-muted-foreground">
+                                      <Lock className="h-3 w-3 text-muted-foreground" />
+                                      Solo autor
+                                    </Button>
+                                  </span>
+                                </TooltipTrigger>
+                                <TooltipContent side="left" className="text-xs">
+                                  Solo {sale.salespersonName} o un supervisor puede retomar esta venta.
+                                </TooltipContent>
+                              </Tooltip>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    }) : (
+                      <TableRow>
+                        <TableCell colSpan={6} className="h-28 text-center text-muted-foreground">
+                          <FolderClock className="h-8 w-8 mx-auto mb-2 opacity-40" />
+                          No hay ventas aparcadas en esta sucursal.
+                        </TableCell>
                       </TableRow>
-                    )) : <TableRow><TableCell colSpan={4} className="h-24 text-center">No hay ventas aparcadas.</TableCell></TableRow>}
+                    )}
                   </TableBody>
                 </Table>
               </ScrollArea>
@@ -3136,21 +3356,51 @@ function TPVContent() {
         <Select value={selectedTerminalId} onValueChange={setSelectedTerminalId} disabled={!selectedBranchId}>
           <Tooltip>
             <TooltipTrigger asChild>
-              <SelectTrigger className="h-8 px-2 rounded-xl border border-border/70 bg-card hover:bg-muted/60 text-foreground shadow-none transition-all duration-200 flex items-center gap-1.5 group cursor-pointer focus:ring-1 focus:ring-primary/40 [&>svg:last-child]:hidden">
+              <SelectTrigger className={cn(
+                "h-8 px-2.5 rounded-xl border border-border/70 bg-card hover:bg-muted/60 text-foreground shadow-none transition-all duration-200 flex items-center gap-1.5 group cursor-pointer focus:ring-1 focus:ring-primary/40 [&>svg:last-child]:hidden",
+                !canTerminalSell && "border-amber-500/60 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+              )}>
                 <Terminal className="h-3.5 w-3.5 shrink-0 text-muted-foreground group-hover:text-foreground" />
-                <span className="hidden group-hover:inline-block max-w-0 group-hover:max-w-[120px] overflow-hidden whitespace-nowrap transition-all duration-200 text-xs font-semibold">
-                  {filteredTerminals.find(t => t.id.toString() === selectedTerminalId)?.name || 'Terminal'}
+                <span className="hidden group-hover:inline-block max-w-0 group-hover:max-w-[130px] overflow-hidden whitespace-nowrap transition-all duration-200 text-xs font-semibold">
+                  {currentTerminal?.name || 'Terminal'}
                 </span>
+                {currentTerminal && (
+                  <span className={cn(
+                    "h-2 w-2 rounded-full shrink-0",
+                    currentTerminal.canSell !== false ? "bg-emerald-500" : "bg-amber-500"
+                  )} />
+                )}
               </SelectTrigger>
             </TooltipTrigger>
             <TooltipContent side="bottom" className="text-xs">
-              <span className="font-semibold">Terminal:</span> {filteredTerminals.find(t => t.id.toString() === selectedTerminalId)?.name || 'Terminal Principal'}
+              <div className="flex flex-col gap-0.5">
+                <span className="font-semibold">Terminal: {currentTerminal?.name || 'Terminal Principal'}</span>
+                <span className="text-[10px] text-muted-foreground">
+                  Tipo: {currentTerminal?.terminalType || 'TPV'} &bull; {currentTerminal?.canSell !== false ? 'Autorizada para emitir ventas' : 'Estación no destinada a ventas'}
+                </span>
+              </div>
             </TooltipContent>
           </Tooltip>
-          <SelectContent>
+          <SelectContent className="w-64">
             {filteredTerminals.map(t => (
-              <SelectItem key={t.id} value={t.id.toString()} className="cursor-pointer">
-                {t.name}
+              <SelectItem key={t.id} value={t.id.toString()} className="cursor-pointer py-1.5">
+                <div className="flex items-center justify-between w-full gap-2">
+                  <div className="flex flex-col text-left">
+                    <span className="font-medium text-xs">{t.name}</span>
+                    <span className="text-[10px] text-muted-foreground">{t.terminalType || 'TPV'}</span>
+                  </div>
+                  <Badge 
+                    variant={t.canSell !== false ? "secondary" : "outline"} 
+                    className={cn(
+                      "text-[9px] px-1.5 py-0 shrink-0",
+                      t.canSell !== false 
+                        ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300" 
+                        : "bg-muted text-muted-foreground border-border"
+                    )}
+                  >
+                    {t.canSell !== false ? 'Ventas' : 'Operativa'}
+                  </Badge>
+                </div>
               </SelectItem>
             ))}
           </SelectContent>

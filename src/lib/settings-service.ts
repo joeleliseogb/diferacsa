@@ -41,11 +41,58 @@ export type DocumentSeries = {
   currentNumber: number;
 };
 
+export type TerminalType = 
+  | 'TPV'
+  | 'Caja'
+  | 'Caja Maestra'
+  | 'Gestion Comercial'
+  | 'Gestion de Almacen'
+  | 'Picking'
+  | 'Administracion'
+  | 'Jefe de Sucursal'
+  | 'Finanzas'
+  | 'Recursos Humanos'
+  | 'Taller'
+  | 'Director General';
+
+export const allTerminalTypes: TerminalType[] = [
+  'TPV',
+  'Caja',
+  'Caja Maestra',
+  'Gestion Comercial',
+  'Gestion de Almacen',
+  'Picking',
+  'Administracion',
+  'Jefe de Sucursal',
+  'Finanzas',
+  'Recursos Humanos',
+  'Taller',
+  'Director General',
+];
+
+export const terminalTypesCanSellDefault: Record<TerminalType, boolean> = {
+  'TPV': true,
+  'Caja': true,
+  'Caja Maestra': true,
+  'Gestion Comercial': true,
+  'Gestion de Almacen': false,
+  'Picking': false,
+  'Administracion': false,
+  'Jefe de Sucursal': false,
+  'Finanzas': false,
+  'Recursos Humanos': false,
+  'Taller': false,
+  'Director General': false,
+};
+
 export type PosTerminal = {
   id: number;
   name: string;
   branch: string;
   invoiceSeries: string;
+  terminalType?: TerminalType;
+  canSell?: boolean;
+  description?: string;
 };
 
 export type Warehouse = {
@@ -76,6 +123,7 @@ export type Driver = {
 
 export type PosSettings = {
   parkedSalesMode: 'individual' | 'shared';
+  parkedSalesResumePolicy?: 'all_sellers' | 'only_author'; // 'all_sellers': todos los vendedores de la sucursal | 'only_author': solo quien la aparcó
   allowTerminalCharging: boolean;
   allowPendingInvoices: boolean;
   allowIndividualItemPriceTierChange: boolean;
@@ -240,8 +288,16 @@ const initialSettings: Settings = {
     { id: 3, documentType: "Nota de Crédito", branch: "Casa Matriz - Ferretería González (Tacaná)", series: "NC-C", currentNumber: 95 },
   ],
   posTerminals: [
-    { id: 1, name: "Terminal Principal", branch: "Casa Matriz - Ferretería González (Tacaná)", invoiceSeries: "FACA" },
-    { id: 2, name: "Terminal 2", branch: "Casa Matriz - Ferretería González (Tacaná)", invoiceSeries: "FACA" },
+    { id: 1, name: "TPV Mostrador 1", branch: "Casa Matriz - Ferretería González (Tacaná)", invoiceSeries: "FACA", terminalType: "TPV", canSell: true, description: "Terminal principal de atención al público y ventas" },
+    { id: 2, name: "Caja Principal", branch: "Casa Matriz - Ferretería González (Tacaná)", invoiceSeries: "FACA", terminalType: "Caja", canSell: true, description: "Caja centralizada de cobro y emisión de recibos" },
+    { id: 3, name: "Caja Maestra (Tesorería)", branch: "Casa Matriz - Ferretería González (Tacaná)", invoiceSeries: "FACA", terminalType: "Caja Maestra", canSell: true, description: "Arqueo general y cobro de créditos mayores" },
+    { id: 4, name: "Gestión Comercial (Presupuestos)", branch: "Casa Matriz - Ferretería González (Tacaná)", invoiceSeries: "FACA", terminalType: "Gestion Comercial", canSell: true, description: "Emisión de cotizaciones y pedidos" },
+    { id: 5, name: "Bodega y Despacho (Picking)", branch: "Casa Matriz - Ferretería González (Tacaná)", invoiceSeries: "FACA", terminalType: "Picking", canSell: false, description: "Terminal de preparación de pedidos y carga (no realiza ventas)" },
+    { id: 6, name: "Gestión de Almacén", branch: "Casa Matriz - Ferretería González (Tacaná)", invoiceSeries: "FACA", terminalType: "Gestion de Almacen", canSell: false, description: "Recepción de compras y traslados de mercadería" },
+    { id: 7, name: "Administración / Finanzas", branch: "Casa Matriz - Ferretería González (Tacaná)", invoiceSeries: "FACA", terminalType: "Administracion", canSell: false, description: "Puesto administrativo y financiero (no realiza ventas de mostrador)" },
+    { id: 8, name: "Taller de Servicios", branch: "Casa Matriz - Ferretería González (Tacaná)", invoiceSeries: "FACA", terminalType: "Taller", canSell: false, description: "Recepción de garantías y diagnósticos técnicos" },
+    { id: 9, name: "TPV Mostrador Sujchay", branch: "Sucursal 2 (Sujchay)", invoiceSeries: "FACA", terminalType: "TPV", canSell: true, description: "Punto de venta y mostrador en Sujchay" },
+    { id: 10, name: "Caja Sujchay", branch: "Sucursal 2 (Sujchay)", invoiceSeries: "FACA", terminalType: "Caja", canSell: true, description: "Caja de cobro en Sujchay" },
   ],
   warehouses: [
     { id: 1, name: "Bodega Principal / Sala de Ventas", location: "Tacaná, San Marcos", capacity: "1500 m²", manager: "Melvin René González", branch: "Casa Matriz - Ferretería González (Tacaná)" },
@@ -271,6 +327,7 @@ const initialSettings: Settings = {
   ],
   posSettings: {
     parkedSalesMode: 'shared',
+    parkedSalesResumePolicy: 'all_sellers',
     allowTerminalCharging: true,
     allowPendingInvoices: true,
     allowIndividualItemPriceTierChange: true,
@@ -371,8 +428,26 @@ function sanitizeSettings(settings: Settings): Settings {
     if (!settings.posSettings.receiptPrinterFormat) {
       settings.posSettings.receiptPrinterFormat = 'ticket_80mm';
     }
+    if (!settings.posSettings.parkedSalesResumePolicy) {
+      settings.posSettings.parkedSalesResumePolicy = 'all_sellers';
+    }
   } else {
     settings.posSettings = JSON.parse(JSON.stringify(initialSettings.posSettings));
+  }
+
+  // Saneamiento de terminales y destinos de venta
+  if (!settings.posTerminals || settings.posTerminals.length <= 2) {
+    settings.posTerminals = JSON.parse(JSON.stringify(initialSettings.posTerminals));
+  } else {
+    settings.posTerminals = settings.posTerminals.map(t => {
+      const type: TerminalType = t.terminalType || (t.name.toLowerCase().includes('caja') ? 'Caja' : 'TPV');
+      const defaultCanSell = terminalTypesCanSellDefault[type] ?? true;
+      return {
+        ...t,
+        terminalType: type,
+        canSell: t.canSell !== undefined ? t.canSell : defaultCanSell,
+      };
+    });
   }
 
   if (settings.stockSettings) {

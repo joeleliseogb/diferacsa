@@ -9,7 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { PlusCircle, Pencil, Trash2, UploadCloud, ImageIcon, User, Share2, Workflow, Banknote, ShieldCheck, Sparkles, Tag, Lock, Boxes, Truck, AlertTriangle, Eye, Printer, CreditCard, ShieldAlert, Bookmark, RotateCcw, ArrowRightLeft, HandCoins, Layers } from "lucide-react";
+import { PlusCircle, Pencil, Trash2, UploadCloud, ImageIcon, User, Share2, Workflow, Banknote, ShieldCheck, Sparkles, Tag, Lock, Boxes, Truck, AlertTriangle, Eye, Printer, CreditCard, ShieldAlert, Bookmark, RotateCcw, ArrowRightLeft, HandCoins, Layers, Store, Monitor, CheckCircle2, XCircle } from "lucide-react";
 import { PrintablePaymentReceipt } from "@/components/printable-payment-receipt";
 import { useAuth } from '@/context/auth-context';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -23,7 +23,8 @@ import {
 } from "@/components/ui/select"
 import { getSettings, saveSettings } from '@/lib/servicios';
 import { allPermissions, getPermissionsForRole, type Permission } from '@/lib/auth-service';
-import type { CompanyInfo, Branch, PriceTier, DocumentSeries, PosTerminal, Warehouse, PaymentMethod, Tax, ProductFamily, Driver, PosSettings, Settings, StockControlSettings } from '@/lib/settings-service';
+import type { CompanyInfo, Branch, PriceTier, DocumentSeries, PosTerminal, Warehouse, PaymentMethod, Tax, ProductFamily, Driver, PosSettings, Settings, StockControlSettings, TerminalType } from '@/lib/settings-service';
+import { allTerminalTypes, terminalTypesCanSellDefault } from '@/lib/settings-service';
 import { useToast } from '@/hooks/use-toast';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Switch } from '@/components/ui/switch';
@@ -348,8 +349,25 @@ export default function SettingsPage() {
       setEditingPosTerminal(newTerminalState);
   };
   const handleAddNewPosTerminal = () => {
-      setEditingPosTerminal({ id: Date.now(), name: '', branch: '', invoiceSeries: '' });
+      setEditingPosTerminal({ 
+        id: Date.now(), 
+        name: '', 
+        branch: settings?.branches[0]?.name || '', 
+        invoiceSeries: '',
+        terminalType: 'TPV',
+        canSell: true,
+        description: ''
+      });
       setIsPosTerminalDialogOpen(true);
+  };
+  const handlePosTerminalTypeChange = (type: TerminalType) => {
+      if (!editingPosTerminal) return;
+      const defaultCanSell = terminalTypesCanSellDefault[type] ?? true;
+      setEditingPosTerminal({
+          ...editingPosTerminal,
+          terminalType: type,
+          canSell: defaultCanSell,
+      });
   };
   const handleEditPosTerminal = (terminal: PosTerminal) => {
       setEditingPosTerminal({ ...terminal });
@@ -577,22 +595,49 @@ export default function SettingsPage() {
               <CardDescription>Define el comportamiento de las ventas aparcadas y la gestión de tarifas por producto.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-5">
-            <div>
-              <Label>Visibilidad de Ventas Aparcadas</Label>
-              <RadioGroup 
-                  value={settings.posSettings.parkedSalesMode}
-                  onValueChange={(value) => handleSettingsChange('posSettings', {...settings.posSettings, parkedSalesMode: value as 'individual' | 'shared'})}
-                  className="mt-2"
-              >
-                  <div className="flex items-center space-x-2">
-                      <RadioGroupItem value="individual" id="individual" />
-                      <Label htmlFor="individual" className="font-normal">Por Vendedor (Individual)</Label>
-                  </div>
-                  <div className="flex items-center space-x-2">
-                      <RadioGroupItem value="shared" id="shared" />
-                      <Label htmlFor="shared" className="font-normal">Compartidas (Global)</Label>
-                  </div>
-              </RadioGroup>
+            <div className="space-y-4">
+              <div className="p-3 bg-blue-50/70 dark:bg-blue-950/20 border border-blue-200/60 dark:border-blue-800/40 rounded-xl flex items-start gap-3">
+                <Store className="h-5 w-5 text-blue-600 dark:text-blue-400 mt-0.5 shrink-0" />
+                <div className="text-xs text-blue-900 dark:text-blue-200 leading-relaxed">
+                  <span className="font-semibold block text-sm mb-0.5">Aislamiento de Ventas Aparcadas por Sucursal</span>
+                  Las ventas aparcadas se guardan y filtran estrictamente por sucursal física. Los vendedores de Casa Matriz únicamente visualizan y gestionan los carritos aparcados de Casa Matriz, garantizando la independencia de cada punto de venta.
+                </div>
+              </div>
+
+              <div>
+                <Label className="text-sm font-semibold">Política para Retomar Ventas Aparcadas</Label>
+                <p className="text-xs text-muted-foreground mt-0.5 mb-2">
+                  Define qué usuarios tienen autorización para reactivar un carrito aparcado en el mostrador:
+                </p>
+                <RadioGroup 
+                    value={settings.posSettings.parkedSalesResumePolicy || 'all_sellers'}
+                    onValueChange={(value) => handleSettingsChange('posSettings', {
+                      ...settings.posSettings, 
+                      parkedSalesResumePolicy: value as 'all_sellers' | 'only_author',
+                      parkedSalesMode: value === 'only_author' ? 'individual' : 'shared',
+                    })}
+                    className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+                >
+                    <div className="flex items-start space-x-3 p-3 rounded-lg border bg-card hover:bg-muted/30 cursor-pointer">
+                        <RadioGroupItem value="all_sellers" id="policy-all-sellers" className="mt-1" />
+                        <Label htmlFor="policy-all-sellers" className="cursor-pointer">
+                            <span className="font-semibold text-sm block">Todos los Vendedores (Colaborativo)</span>
+                            <span className="text-xs text-muted-foreground font-normal leading-relaxed block mt-0.5">
+                              Cualquier vendedor de la sucursal puede retomar y cobrar una venta aparcada por otro compañero.
+                            </span>
+                        </Label>
+                    </div>
+                    <div className="flex items-start space-x-3 p-3 rounded-lg border bg-card hover:bg-muted/30 cursor-pointer">
+                        <RadioGroupItem value="only_author" id="policy-only-author" className="mt-1" />
+                        <Label htmlFor="policy-only-author" className="cursor-pointer">
+                            <span className="font-semibold text-sm block">Solo el Vendedor que Aparcó (Restringido)</span>
+                            <span className="text-xs text-muted-foreground font-normal leading-relaxed block mt-0.5">
+                              Únicamente el vendedor que aparcó el carrito (o un Administrador/Gerente) tiene permiso para retomarlo.
+                            </span>
+                        </Label>
+                    </div>
+                </RadioGroup>
+              </div>
             </div>
 
             <div className="border-t pt-4">
@@ -2040,17 +2085,44 @@ export default function SettingsPage() {
             <TableHeader>
               <TableRow>
                 <TableHead>Nombre de la Terminal</TableHead>
+                <TableHead>Tipo / Rol</TableHead>
                 <TableHead>Sucursal</TableHead>
-                <TableHead>Serie de Factura</TableHead>
+                <TableHead>Serie Factura</TableHead>
+                <TableHead>Emisión de Ventas</TableHead>
                 <TableHead className="text-right">Acciones</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {settings.posTerminals.map((terminal) => (
                 <TableRow key={terminal.id}>
-                  <TableCell className="font-medium">{terminal.name}</TableCell>
+                  <TableCell className="font-medium flex items-center gap-2">
+                    <Monitor className="h-4 w-4 text-muted-foreground shrink-0" />
+                    <span>{terminal.name}</span>
+                  </TableCell>
+                  <TableCell>
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-muted text-foreground border">
+                      {terminal.terminalType || 'TPV'}
+                    </span>
+                  </TableCell>
                   <TableCell>{terminal.branch}</TableCell>
-                  <TableCell>{terminal.invoiceSeries}</TableCell>
+                  <TableCell>
+                    <span className="font-mono text-xs font-bold bg-muted/60 px-1.5 py-0.5 rounded border">
+                      {terminal.invoiceSeries || 'FACA'}
+                    </span>
+                  </TableCell>
+                  <TableCell>
+                    {terminal.canSell !== false ? (
+                      <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800">
+                        <CheckCircle2 className="h-3 w-3" />
+                        Autorizada para Ventas
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800/60 px-2 py-0.5 rounded-full border border-slate-200 dark:border-slate-700">
+                        <XCircle className="h-3 w-3 text-slate-500" />
+                        Operativa / Sin Ventas
+                      </span>
+                    )}
+                  </TableCell>
                   <TableCell className="text-right space-x-1">
                     <Button variant="ghost" size="icon" onClick={() => handleEditPosTerminal(terminal)}>
                         <Pencil className="h-4 w-4" />
@@ -2275,6 +2347,40 @@ export default function SettingsPage() {
                                   {settings.branches.map((branch) => (<SelectItem key={branch.id} value={branch.name}>{branch.name}</SelectItem>))}
                               </SelectContent>
                           </Select>
+                      </div>
+                      <div className="grid grid-cols-4 items-center gap-4">
+                          <Label htmlFor="terminalType" className="text-right">Tipo / Destino</Label>
+                          <Select 
+                              value={editingPosTerminal.terminalType || 'TPV'} 
+                              onValueChange={(value) => handlePosTerminalTypeChange(value as TerminalType)}
+                          >
+                              <SelectTrigger id="terminalType" className="col-span-3">
+                                <SelectValue placeholder="Selecciona el tipo de terminal" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                  {allTerminalTypes.map((type) => (
+                                      <SelectItem key={type} value={type}>
+                                          {type} {terminalTypesCanSellDefault[type] ? '(Permite Ventas)' : '(Operativa / Sin Ventas)'}
+                                      </SelectItem>
+                                  ))}
+                              </SelectContent>
+                          </Select>
+                      </div>
+                      <div className="grid grid-cols-4 items-center gap-4">
+                          <Label htmlFor="canSell" className="text-right">Permite Vender</Label>
+                          <div className="col-span-3 flex items-center justify-between p-2.5 rounded-lg border bg-muted/20">
+                              <div className="space-y-0.5">
+                                  <span className="text-xs font-semibold block">Habilitada para Facturar y Vender en Mostrador</span>
+                                  <span className="text-[11px] text-muted-foreground block leading-tight">
+                                      Si se desactiva, los usuarios en esta terminal no podrán procesar ventas directas (ej: Picking, Almacén, RRHH).
+                                  </span>
+                              </div>
+                              <Switch 
+                                  id="canSell"
+                                  checked={editingPosTerminal.canSell !== false}
+                                  onCheckedChange={(checked) => setEditingPosTerminal({ ...editingPosTerminal, canSell: checked })}
+                              />
+                          </div>
                       </div>
                       <div className="grid grid-cols-4 items-center gap-4">
                           <Label htmlFor="invoiceSeries" className="text-right">Serie Factura</Label>

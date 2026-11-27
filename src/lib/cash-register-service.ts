@@ -13,7 +13,11 @@ export interface ParkedSale {
   customerId: string;
   customerName: string;
   salespersonName: string;
+  salespersonId?: string;
+  branchId?: string;
+  branchName?: string;
   terminalId: string;
+  terminalName?: string;
   cart: OrderProduct[];
   total: number;
 }
@@ -65,10 +69,17 @@ function uniqueMovementId(id: number): number {
 }
 
 // --- Ventas aparcadas ---
-export async function getParkedSales(salespersonName?: string): Promise<ParkedSale[]> {
+export async function getParkedSales(filter?: string | { salespersonName?: string; branchId?: string }): Promise<ParkedSale[]> {
   let sales: ParkedSale[] = JSON.parse(JSON.stringify(memoryParkedSales));
-  if (salespersonName) {
-    sales = sales.filter(s => s.salespersonName === salespersonName);
+  if (typeof filter === 'string') {
+    sales = sales.filter(s => s.salespersonName === filter);
+  } else if (filter) {
+    if (filter.salespersonName) {
+      sales = sales.filter(s => s.salespersonName === filter.salespersonName);
+    }
+    if (filter.branchId) {
+      sales = sales.filter(s => !s.branchId || s.branchId === filter.branchId);
+    }
   }
   return sales.sort((a, b) => b.timestamp - a.timestamp);
 }
