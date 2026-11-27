@@ -70,6 +70,9 @@ export const getDrivers = () => settingsService.getDrivers();
 export const saveDrivers = (drivers: settingsService.Driver[]) => settingsService.saveDrivers(drivers);
 export const getPosSettings = () => settingsService.getPosSettings();
 export const savePosSettings = (settings: settingsService.PosSettings) => settingsService.savePosSettings(settings);
+export const getWorkstationBinding = () => settingsService.getWorkstationBinding();
+export const setWorkstationBinding = (binding: Partial<settingsService.WorkstationBinding>) => settingsService.setWorkstationBinding(binding);
+export const clearWorkstationBinding = () => settingsService.clearWorkstationBinding();
 
 // --- Delivery Service ---
 export const getDeliveryRoutes = () => deliveryService.getDeliveryRoutes();

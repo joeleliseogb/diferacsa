@@ -9,7 +9,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { PlusCircle, Pencil, Trash2, UploadCloud, ImageIcon, User, Share2, Workflow, Banknote, ShieldCheck, Sparkles, Tag, Lock, Boxes, Truck, AlertTriangle, Eye, Printer, CreditCard, ShieldAlert, Bookmark, RotateCcw, ArrowRightLeft, HandCoins, Layers, Store, Monitor, CheckCircle2, XCircle } from "lucide-react";
+import { PlusCircle, Pencil, Trash2, UploadCloud, ImageIcon, User, Share2, Workflow, Banknote, ShieldCheck, Sparkles, Tag, Lock, Boxes, Truck, AlertTriangle, Eye, Printer, CreditCard, ShieldAlert, Bookmark, RotateCcw, ArrowRightLeft, HandCoins, Layers, Store, Monitor, CheckCircle2, XCircle, Laptop, AlertOctagon, Check } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { format } from "date-fns";
 import { PrintablePaymentReceipt } from "@/components/printable-payment-receipt";
 import { useAuth } from '@/context/auth-context';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -21,7 +23,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { getSettings, saveSettings } from '@/lib/servicios';
+import { getSettings, saveSettings, getWorkstationBinding, setWorkstationBinding, clearWorkstationBinding, type WorkstationBinding } from '@/lib/servicios';
 import { allPermissions, getPermissionsForRole, type Permission } from '@/lib/auth-service';
 import type { CompanyInfo, Branch, PriceTier, DocumentSeries, PosTerminal, Warehouse, PaymentMethod, Tax, ProductFamily, Driver, PosSettings, Settings, StockControlSettings, TerminalType } from '@/lib/settings-service';
 import { allTerminalTypes, terminalTypesCanSellDefault } from '@/lib/settings-service';
@@ -31,6 +33,7 @@ import { Switch } from '@/components/ui/switch';
 import { UserRole } from '@/lib/user-service';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { cn } from '@/lib/utils';
 
 
 /**
@@ -62,6 +65,43 @@ export default function SettingsPage() {
   const [editingDriver, setEditingDriver] = useState<Driver | null>(null);
   const [isDriverDialogOpen, setIsDriverDialogOpen] = useState(false);
   const [isPreviewReceiptSampleOpen, setIsPreviewReceiptSampleOpen] = useState(false);
+  
+  const [workstation, setWorkstation] = useState<WorkstationBinding>({
+    deviceId: '',
+    deviceName: '',
+    terminalId: null,
+  });
+
+  useEffect(() => {
+    const current = getWorkstationBinding();
+    setWorkstation(current);
+
+    const handler = (e: any) => {
+      if (e.detail) setWorkstation(e.detail);
+    };
+    window.addEventListener('diferacsa:workstation-changed', handler);
+    return () => window.removeEventListener('diferacsa:workstation-changed', handler);
+  }, []);
+
+  const handleAssignWorkstationTerminal = (terminalId: string) => {
+    const terminal = (settings?.posTerminals || []).find(t => t.id.toString() === terminalId);
+    const updated = setWorkstationBinding({ terminalId });
+    setWorkstation(updated);
+    toast({
+      title: "Equipo Físico Vinculado",
+      description: `Este equipo físico ha sido asignado a la terminal "${terminal?.name || terminalId}" (${terminal?.terminalType || 'TPV'}).`,
+    });
+  };
+
+  const handleUnbindWorkstation = () => {
+    const cleared = clearWorkstationBinding();
+    setWorkstation(cleared);
+    toast({
+      title: "Equipo Físico Desvinculado",
+      description: "Este equipo físico ya no tiene terminal asignada. No se permitirán ventas ni registros hasta que vuelva a ser vinculado.",
+      variant: "destructive",
+    });
+  };
   
   const companyLogoInputRef = useRef<HTMLInputElement>(null);
   const branchLogoInputRef = useRef<HTMLInputElement>(null);
@@ -2068,6 +2108,152 @@ export default function SettingsPage() {
             </CardContent>
         </Card>
       
+      {/* Tarjeta de Asignación de este Equipo Físico (Puesto de Trabajo Local) */}
+      {(() => {
+        const assignedTerminal = (settings.posTerminals || []).find(t => t.id.toString() === workstation.terminalId) || null;
+        return (
+          <Card className={cn(
+            "border-2 transition-all shadow-md",
+            assignedTerminal 
+              ? "border-primary/40 bg-gradient-to-br from-card to-primary/5" 
+              : "border-destructive/50 bg-destructive/5"
+          )}>
+            <CardHeader>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <CardTitle className="flex items-center gap-2 text-lg">
+                    <Laptop className="h-5 w-5 text-primary" />
+                    Asignación de este Equipo Físico (Puesto de Trabajo)
+                    {assignedTerminal ? (
+                      <Badge variant="default" className="text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-medium">
+                        <CheckCircle2 className="mr-1 h-3 w-3" />
+                        Equipo Vinculado
+                      </Badge>
+                    ) : (
+                      <Badge variant="destructive" className="text-xs animate-pulse font-medium">
+                        <AlertOctagon className="mr-1 h-3 w-3" />
+                        Sin Asignación (Bloqueado)
+                      </Badge>
+                    )}
+                  </CardTitle>
+                  <CardDescription className="mt-1 text-xs">
+                    Define qué terminal y qué operación comercial o logística está autorizada para procesar este equipo físico. 
+                    Si este dispositivo no tiene una terminal asignada, no podrá realizar ventas ni registros en el sistema.
+                  </CardDescription>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <Badge variant="outline" className="font-mono text-xs">
+                    ID Dispositivo: {workstation.deviceId}
+                  </Badge>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {assignedTerminal ? (
+                <div className="p-4 rounded-xl border bg-card/80 space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+                    <div>
+                      <span className="text-[11px] font-medium text-muted-foreground uppercase block">Terminal Asignada</span>
+                      <span className="font-bold text-base text-foreground flex items-center gap-1.5 mt-0.5">
+                        <Monitor className="h-4 w-4 text-primary shrink-0" />
+                        {assignedTerminal.name}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[11px] font-medium text-muted-foreground uppercase block">Operación Destinada</span>
+                      <span className="inline-flex items-center gap-1 mt-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-muted border text-foreground">
+                        {assignedTerminal.terminalType || 'TPV'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[11px] font-medium text-muted-foreground uppercase block">Sucursal de Operación</span>
+                      <span className="font-medium text-sm text-foreground block mt-0.5">{assignedTerminal.branch}</span>
+                      <span className="text-[10px] text-muted-foreground font-mono">Serie: {assignedTerminal.invoiceSeries}</span>
+                    </div>
+                    <div>
+                      <span className="text-[11px] font-medium text-muted-foreground uppercase block">Emisión Comercial</span>
+                      <span className={cn(
+                        "inline-flex items-center gap-1 mt-1 px-2.5 py-0.5 rounded-full text-xs font-medium border",
+                        assignedTerminal.canSell !== false 
+                          ? "text-emerald-700 bg-emerald-50 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300" 
+                          : "text-amber-700 bg-amber-50 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300"
+                      )}>
+                        {assignedTerminal.canSell !== false ? <CheckCircle2 className="h-3 w-3" /> : <AlertTriangle className="h-3 w-3" />}
+                        {assignedTerminal.canSell !== false ? 'Autorizada para Ventas' : 'Operativa / Sin Ventas'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t">
+                    <div className="text-xs text-muted-foreground">
+                      Vinculado: <span className="font-medium text-foreground">{workstation.assignedAt ? format(new Date(workstation.assignedAt), 'dd/MM/yyyy HH:mm') : 'Previamente'}</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Select 
+                        value={workstation.terminalId || ''} 
+                        onValueChange={(newId) => handleAssignWorkstationTerminal(newId)}
+                      >
+                        <SelectTrigger className="h-8 text-xs w-48">
+                          <SelectValue placeholder="Cambiar terminal..." />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {settings.posTerminals.map(t => (
+                            <SelectItem key={t.id} value={t.id.toString()} className="text-xs">
+                              {t.name} ({t.terminalType || 'TPV'})
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <Button 
+                        variant="outline" 
+                        size="sm" 
+                        className="h-8 text-xs text-destructive hover:bg-destructive/10"
+                        onClick={handleUnbindWorkstation}
+                      >
+                        Desvincular Equipo
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="p-4 rounded-xl border border-destructive/40 bg-destructive/10 space-y-3">
+                  <div className="flex items-start gap-3">
+                    <AlertOctagon className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
+                    <div className="space-y-1">
+                      <h4 className="font-bold text-sm text-destructive">Este equipo físico no tiene una terminal asignada</h4>
+                      <p className="text-xs text-muted-foreground leading-relaxed">
+                        Por seguridad y control de auditoría de sucursales, ningún equipo físico puede realizar registros, emitir ventas ni aparcar transacciones sin estar vinculado a una terminal autorizada.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-2">
+                    <Select onValueChange={(newId) => handleAssignWorkstationTerminal(newId)}>
+                      <SelectTrigger className="h-9 text-xs sm:w-64 bg-card">
+                        <SelectValue placeholder="Seleccione terminal para este equipo..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {settings.posTerminals.map(t => (
+                          <SelectItem key={t.id} value={t.id.toString()} className="text-xs">
+                            <div className="flex items-center justify-between gap-2">
+                              <span>{t.name}</span>
+                              <span className="text-[10px] text-muted-foreground">({t.terminalType || 'TPV'} &bull; {t.branch})</span>
+                            </div>
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <span className="text-[11px] text-muted-foreground">
+                      Elija la terminal para habilitar operaciones en este dispositivo.
+                    </span>
+                  </div>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        );
+      })()}
+      
       {/* Tarjeta para Terminales de Punto de Venta */}
       <Card>
         <CardHeader>
@@ -2089,6 +2275,7 @@ export default function SettingsPage() {
                 <TableHead>Sucursal</TableHead>
                 <TableHead>Serie Factura</TableHead>
                 <TableHead>Emisión de Ventas</TableHead>
+                <TableHead>Asignación Física</TableHead>
                 <TableHead className="text-right">Acciones</TableHead>
               </TableRow>
             </TableHeader>
@@ -2121,6 +2308,23 @@ export default function SettingsPage() {
                         <XCircle className="h-3 w-3 text-slate-500" />
                         Operativa / Sin Ventas
                       </span>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    {workstation.terminalId === terminal.id.toString() ? (
+                      <Badge className="bg-primary text-primary-foreground text-[10px] gap-1 shadow-xs">
+                        <Laptop className="h-3 w-3" /> Este Equipo
+                      </Badge>
+                    ) : (
+                      <Button 
+                        variant="outline" 
+                        size="sm" 
+                        className="h-7 text-[11px] gap-1 hover:border-primary hover:text-primary"
+                        onClick={() => handleAssignWorkstationTerminal(terminal.id.toString())}
+                        title="Vincular este equipo físico a esta terminal"
+                      >
+                        <Check className="h-3 w-3" /> Asignar
+                      </Button>
                     )}
                   </TableCell>
                   <TableCell className="text-right space-x-1">

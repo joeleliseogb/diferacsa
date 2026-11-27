@@ -11,7 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Calculator, Users, Trash2, Save, PackagePlus, FilePlus, UserPlus, Wallet, Pencil, Check, ChevronsUpDown, History, Printer, HardHat, Info, Image as ImageIcon, LayoutGrid, List, FolderClock, Tag, CreditCard, Home, MapPin, Truck, Banknote, Building, Warehouse, HelpCircle, Terminal, ClipboardCheck, Loader2, ShoppingCart, Package, Flame, Copy, Store, Boxes, Search, Filter, FileText, Barcode, ShieldCheck, Hash, Bookmark, Clock, Lock, ShieldAlert, ArrowRight, Shuffle, Eye, EyeOff, Scale, Cloud, Sparkles, Zap, MoreVertical, ChevronDown, AlertTriangle, KeyRound, CheckCircle2, ArrowRightLeft, Unlock, Receipt, RotateCcw, ArrowDownToLine, RefreshCw, FileSpreadsheet } from "lucide-react";
+import { Calculator, Users, Trash2, Save, PackagePlus, FilePlus, UserPlus, Wallet, Pencil, Check, ChevronsUpDown, History, Printer, HardHat, Info, Image as ImageIcon, LayoutGrid, List, FolderClock, Tag, CreditCard, Home, MapPin, Truck, Banknote, Building, Warehouse, HelpCircle, Terminal, ClipboardCheck, Loader2, ShoppingCart, Package, Flame, Copy, Store, Boxes, Search, Filter, FileText, Barcode, ShieldCheck, Hash, Bookmark, Clock, Lock, ShieldAlert, ArrowRight, Shuffle, Eye, EyeOff, Scale, Cloud, Sparkles, Zap, MoreVertical, ChevronDown, AlertTriangle, KeyRound, CheckCircle2, ArrowRightLeft, Unlock, Receipt, RotateCcw, ArrowDownToLine, RefreshCw, FileSpreadsheet, Monitor, AlertOctagon, Laptop } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import type { Customer, Order, Quote, Purchase, OrderProduct, QuoteProduct, Address, PaymentMethod, PriceTier, PurchaseProduct, ProductFamily, Tax, Reservation } from "@/lib/servicios";
@@ -47,6 +47,8 @@ import {
   getAllQuotes,
   getAllInvoices,
   getAllOrders,
+  getWorkstationBinding,
+  type WorkstationBinding,
   addCashRegisterMovement, 
   sellStock, 
   saveProduct, 
@@ -171,6 +173,16 @@ function TPVContent() {
   const [selectedTerminalId, setSelectedTerminalId] = useState<string>('');
   const [selectedWarehouseId, setSelectedWarehouseId] = useState<string>('');
   const [selectedBranchId, setSelectedBranchId] = useState<string>('');
+  const [workstationBinding, setWorkstationBinding] = useState<WorkstationBinding>(() => getWorkstationBinding());
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const custom = e as CustomEvent<WorkstationBinding>;
+      setWorkstationBinding(custom.detail || getWorkstationBinding());
+    };
+    window.addEventListener('diferacsa:workstation-changed', handler);
+    return () => window.removeEventListener('diferacsa:workstation-changed', handler);
+  }, []);
   const [searchTerm, setSearchTerm] = useState('');
   const [productViewMode, setProductViewMode] = useState<ProductView>('grid');
   const [mobileTab, setMobileTab] = useState<'products' | 'cart'>('products');
@@ -505,21 +517,27 @@ function TPVContent() {
     }
   }, [selectedTerminalId, settings]);
   
-  const filteredTerminals = useMemo(() => {
-    if (!selectedBranchId) return [];
-    const selectedBranch = branches.find(b => b.id.toString() === selectedBranchId);
-    if (!selectedBranch) return [];
-    return terminals.filter(t => t.branch === selectedBranch.name);
-  }, [selectedBranchId, branches, terminals]);
-
+  // Terminal vinculada al equipo físico actual
   const currentTerminal = useMemo(() => {
-    return filteredTerminals.find(t => t.id.toString() === selectedTerminalId) || null;
-  }, [filteredTerminals, selectedTerminalId]);
+    if (!workstationBinding.terminalId) return null;
+    return terminals.find(t => t.id.toString() === workstationBinding.terminalId) || null;
+  }, [terminals, workstationBinding.terminalId]);
+
+  const hasAssignedWorkstation = useMemo(() => {
+    return !!currentTerminal && !!workstationBinding.terminalId;
+  }, [currentTerminal, workstationBinding.terminalId]);
 
   const canTerminalSell = useMemo(() => {
-    if (!currentTerminal) return true;
+    if (!hasAssignedWorkstation || !currentTerminal) return false;
     return currentTerminal.canSell !== false;
-  }, [currentTerminal]);
+  }, [hasAssignedWorkstation, currentTerminal]);
+
+  const filteredTerminals = useMemo(() => {
+    if (!selectedBranchId) return terminals;
+    const selectedBranch = branches.find(b => b.id.toString() === selectedBranchId);
+    if (!selectedBranch) return terminals;
+    return terminals.filter(t => t.branch === selectedBranch.name);
+  }, [selectedBranchId, branches, terminals]);
 
   const filteredWarehouses = useMemo(() => {
     if (!selectedBranchId) return warehouses;
@@ -527,13 +545,21 @@ function TPVContent() {
     return warehouses.filter(w => w.branch === selectedBranchName);
   }, [selectedBranchId, branches, warehouses]);
   
+  // Sincronización automática de terminal y sucursal desde el enlace físico de la estación
   useEffect(() => {
-    if(filteredTerminals.length > 0) {
-        setSelectedTerminalId(filteredTerminals[0].id.toString());
+    if (workstationBinding.terminalId) {
+      setSelectedTerminalId(workstationBinding.terminalId);
+      const term = terminals.find(t => t.id.toString() === workstationBinding.terminalId);
+      if (term && term.branch) {
+        const matchingBranch = branches.find(b => b.name === term.branch);
+        if (matchingBranch && (!selectedBranchId || selectedBranchId !== matchingBranch.id.toString())) {
+          setSelectedBranchId(matchingBranch.id.toString());
+        }
+      }
     } else {
-        setSelectedTerminalId('');
+      setSelectedTerminalId('');
     }
-  }, [filteredTerminals]);
+  }, [workstationBinding.terminalId, terminals, branches]);
 
   useEffect(() => {
     if (filteredWarehouses.length > 0) {
@@ -1635,6 +1661,15 @@ function TPVContent() {
   
   const handleSaveSale = async (type: 'credit' | 'delivery_payment' | 'pending') => {
     const { generateNewInvoiceId, sellStock, addPurchaseToHistory, saveOrder, generateNewOrderId } = await import('@/lib/servicios');
+    if (!hasAssignedWorkstation) {
+      toast({
+        title: "Equipo sin terminal asignada",
+        description: "Este equipo físico no tiene una terminal asignada. Configure la terminal de este equipo en Ajustes para registrar ventas.",
+        variant: "destructive"
+      });
+      return;
+    }
+
     if (cart.length === 0) {
         toast({ title: "Carrito vacío", description: "Añade productos para guardar la venta.", variant: "destructive" });
         return;
@@ -1763,6 +1798,15 @@ function TPVContent() {
   
   const handleCashSale = async () => {
     const { generateNewInvoiceId, sellStock, addPurchaseToHistory } = await import('@/lib/servicios');
+    if (!hasAssignedWorkstation) {
+      toast({
+        title: "Equipo sin terminal asignada",
+        description: "Este equipo físico no tiene una terminal asignada. Configure la terminal de este equipo en Ajustes para cobrar.",
+        variant: "destructive"
+      });
+      return;
+    }
+
     if (cart.length === 0) {
         toast({ title: "Carrito vacío", description: "Añade productos para cobrar.", variant: "destructive" });
         return;
@@ -1862,6 +1906,14 @@ function TPVContent() {
 
 
   const handleCreateOrder = () => {
+     if (!hasAssignedWorkstation) {
+        toast({
+          title: "Equipo sin terminal asignada",
+          description: "Este equipo físico no tiene una terminal asignada. Configure la terminal de este equipo en Ajustes para crear pedidos.",
+          variant: "destructive"
+        });
+        return;
+     }
      if (cart.length === 0 || selectedCustomer.id === "0") {
         toast({ title: "Error", description: "Selecciona un cliente y añade productos para crear un pedido.", variant: "destructive" });
         return;
@@ -1919,6 +1971,14 @@ function TPVContent() {
 
   const handleSaveAsQuote = async () => {
      const { saveQuote, generateNewQuoteId } = await import('@/lib/servicios');
+     if (!hasAssignedWorkstation) {
+        toast({
+          title: "Equipo sin terminal asignada",
+          description: "Este equipo físico no tiene una terminal asignada. Configure la terminal de este equipo en Ajustes para generar presupuestos.",
+          variant: "destructive"
+        });
+        return;
+     }
      if (cart.length === 0 || selectedCustomer.id === "0") {
         toast({ title: "Error", description: "Selecciona un cliente y añade productos para crear un presupuesto.", variant: "destructive" });
         return;
@@ -1950,6 +2010,15 @@ function TPVContent() {
   };
 
   const handleParkSale = async () => {
+    if (!hasAssignedWorkstation) {
+      toast({
+        title: "Equipo sin terminal asignada",
+        description: "Este equipo físico no tiene una terminal asignada. Configure la terminal de este equipo en Ajustes para aparcar ventas.",
+        variant: "destructive"
+      });
+      return;
+    }
+
     if (cart.length === 0) {
       toast({ title: "Carrito vacío", description: "Añade productos para aparcar la venta.", variant: "destructive" });
       return;
@@ -2234,6 +2303,15 @@ function TPVContent() {
   };
 
   const handleConfirmReservation = async () => {
+    if (!hasAssignedWorkstation) {
+      toast({
+        title: "Equipo sin terminal asignada",
+        description: "Este equipo físico no tiene una terminal asignada. Configure la terminal de este equipo en Ajustes para registrar apartados o encargos.",
+        variant: "destructive"
+      });
+      return;
+    }
+
     if (!reservationState || !reservationState.product) return;
     const { product, type, quantity, price, advancePayment } = reservationState;
 
@@ -3034,24 +3112,37 @@ function TPVContent() {
                     <span className="font-mono">Q{cartTotal.toFixed(2)}</span>
                  </div>
                  <div className="w-full flex flex-col gap-2 pt-1">
-                    {!canTerminalSell && (
+                    {!hasAssignedWorkstation ? (
+                      <div className="w-full p-2.5 rounded-xl border border-destructive/50 bg-destructive/10 text-destructive text-xs flex items-start gap-2 animate-in fade-in duration-200">
+                        <AlertOctagon className="h-4 w-4 shrink-0 mt-0.5" />
+                        <div className="flex-1">
+                          <span className="font-bold block">Equipo físico sin terminal asignada</span>
+                          <span className="text-[11px] opacity-90 leading-tight block mt-0.5">
+                            Este dispositivo no tiene un puesto de trabajo asignado en el sistema. Los registros de venta, cobro y pedidos están bloqueados.
+                          </span>
+                          <Link href="/settings" className="inline-flex items-center gap-1 font-bold underline mt-1.5 text-[11px] hover:text-foreground">
+                            Ir a Ajustes para vincular este equipo físico &rarr;
+                          </Link>
+                        </div>
+                      </div>
+                    ) : !canTerminalSell ? (
                       <div className="w-full p-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200 text-xs flex items-start gap-2 animate-in fade-in duration-200">
                         <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" />
                         <div className="flex-1">
                           <span className="font-semibold block">Terminal no autorizada para emitir ventas</span>
                           <span className="text-[11px] opacity-90 leading-tight block mt-0.5">
-                            La terminal activa <strong className="font-medium underline">{currentTerminal?.name || 'Seleccionada'}</strong> ({currentTerminal?.terminalType || 'Operativa'}) no está habilitada para facturar ni cobrar. Cambie en el encabezado a una terminal de <span className="font-semibold">Caja</span> o <span className="font-semibold">TPV</span>.
+                            La terminal activa <strong className="font-medium underline">{currentTerminal?.name || 'Seleccionada'}</strong> ({currentTerminal?.terminalType || 'Operativa'}) no está habilitada para facturar ni cobrar. Cambie en Ajustes la terminal asignada a este equipo a una de <span className="font-semibold">Caja</span> o <span className="font-semibold">TPV</span>.
                           </span>
                         </div>
                       </div>
-                    )}
+                    ) : null}
 
                     {/* Boton principal de cobro/finalizacion segun configuracion del administrador */}
                     {posSettings?.checkoutWorkflow === 'direct_cash' ? (
                       <div className="flex gap-1.5 w-full">
                         <Button 
                           onClick={handleCashSale} 
-                          disabled={!canTerminalSell || cart.length === 0}
+                          disabled={!hasAssignedWorkstation || !canTerminalSell || cart.length === 0}
                           className="flex-1 h-10 font-bold text-sm shadow-sm bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50"
                         >
                           <Banknote className="mr-2 h-4 w-4" />
@@ -3061,11 +3152,12 @@ function TPVContent() {
                           variant="outline" 
                           size="icon" 
                           className="h-10 w-10 shrink-0" 
+                          disabled={!hasAssignedWorkstation}
                           onClick={() => {
                             if (!canTerminalSell) {
                               toast({
                                 title: "Terminal no autorizada",
-                                description: `La terminal "${currentTerminal?.name}" no está destinada a ventas. Cambie a una terminal autorizada (Caja o TPV).`,
+                                description: `La terminal "${currentTerminal?.name}" no está destinada a ventas. Cambie a una terminal autorizada (Caja o TPV) en Ajustes.`,
                                 variant: "destructive"
                               });
                               return;
@@ -3081,7 +3173,7 @@ function TPVContent() {
                       <div className="flex gap-1.5 w-full">
                         <Button 
                           onClick={() => handleSaveSale('pending')} 
-                          disabled={!canTerminalSell || cart.length === 0}
+                          disabled={!hasAssignedWorkstation || !canTerminalSell || cart.length === 0}
                           className="flex-1 h-10 font-bold text-sm shadow-sm bg-sky-600 hover:bg-sky-700 text-white disabled:opacity-50"
                         >
                           <Clock className="mr-2 h-4 w-4" />
@@ -3091,11 +3183,12 @@ function TPVContent() {
                           variant="outline" 
                           size="icon" 
                           className="h-10 w-10 shrink-0" 
+                          disabled={!hasAssignedWorkstation}
                           onClick={() => {
                             if (!canTerminalSell) {
                               toast({
                                 title: "Terminal no autorizada",
-                                description: `La terminal "${currentTerminal?.name}" no está destinada a ventas. Cambie a una terminal autorizada (Caja o TPV).`,
+                                description: `La terminal "${currentTerminal?.name}" no está destinada a ventas. Cambie a una terminal autorizada (Caja o TPV) en Ajustes.`,
                                 variant: "destructive"
                               });
                               return;
@@ -3113,14 +3206,14 @@ function TPVContent() {
                           if (!canTerminalSell) {
                             toast({
                               title: "Terminal no autorizada",
-                              description: `La terminal "${currentTerminal?.name}" no está destinada a ventas. Cambie a una terminal autorizada (Caja o TPV).`,
+                              description: `La terminal "${currentTerminal?.name}" no está destinada a ventas. Cambie a una terminal autorizada (Caja o TPV) en Ajustes.`,
                               variant: "destructive"
                             });
                             return;
                           }
                           setIsFinishSaleDialogOpen(true);
                         }} 
-                        disabled={!canTerminalSell || cart.length === 0}
+                        disabled={!hasAssignedWorkstation || !canTerminalSell || cart.length === 0}
                         className="w-full h-10 font-bold text-sm shadow-sm disabled:opacity-50"
                       >
                         <Wallet className="mr-2 h-4 w-4" />
@@ -3327,15 +3420,15 @@ function TPVContent() {
                       </DialogContent>
                     </Dialog>
                     <div className="grid grid-cols-3 gap-1.5 w-full">
-                      <Button variant="outline" size="sm" onClick={handleParkSale} className="px-1 text-xs truncate h-8.5 font-medium justify-center" title="Aparcar venta">
+                      <Button variant="outline" size="sm" onClick={handleParkSale} disabled={!hasAssignedWorkstation} className="px-1 text-xs truncate h-8.5 font-medium justify-center" title="Aparcar venta">
                         <FolderClock className="mr-1 h-3.5 w-3.5 shrink-0" />
                         <span className="truncate">Aparcar</span>
                       </Button>
-                      <Button variant="secondary" size="sm" onClick={handleCreateOrder} className="px-1 text-xs truncate h-8.5 font-medium justify-center" title="Pedido a domicilio">
+                      <Button variant="secondary" size="sm" onClick={handleCreateOrder} disabled={!hasAssignedWorkstation} className="px-1 text-xs truncate h-8.5 font-medium justify-center" title="Pedido a domicilio">
                         <Truck className="mr-1 h-3.5 w-3.5 shrink-0" />
                         <span className="truncate">Domicilio</span>
                       </Button>
-                      <Button variant="secondary" size="sm" onClick={handleSaveAsQuote} className="px-1 text-xs truncate h-8.5 font-medium justify-center" title="Guardar como presupuesto">
+                      <Button variant="secondary" size="sm" onClick={handleSaveAsQuote} disabled={!hasAssignedWorkstation} className="px-1 text-xs truncate h-8.5 font-medium justify-center" title="Guardar como presupuesto">
                         <FilePlus className="mr-1 h-3.5 w-3.5 shrink-0" />
                         <span className="truncate">Presupuesto</span>
                       </Button>
@@ -3960,59 +4053,78 @@ function TPVContent() {
           </DialogContent>
         </Dialog>
 
-        {/* Terminal Colapsado */}
-        <Select value={selectedTerminalId} onValueChange={setSelectedTerminalId} disabled={!selectedBranchId}>
+        {/* Indicador de Terminal / Puesto Físico Asignado */}
+        {hasAssignedWorkstation && currentTerminal ? (
           <Tooltip>
             <TooltipTrigger asChild>
-              <SelectTrigger className={cn(
-                "h-8 px-2.5 rounded-xl border border-border/70 bg-card hover:bg-muted/60 text-foreground shadow-none transition-all duration-200 flex items-center gap-1.5 group cursor-pointer focus:ring-1 focus:ring-primary/40 [&>svg:last-child]:hidden",
-                !canTerminalSell && "border-amber-500/60 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-              )}>
-                <Terminal className="h-3.5 w-3.5 shrink-0 text-muted-foreground group-hover:text-foreground" />
-                <span className="hidden group-hover:inline-block max-w-0 group-hover:max-w-[130px] overflow-hidden whitespace-nowrap transition-all duration-200 text-xs font-semibold">
-                  {currentTerminal?.name || 'Terminal'}
-                </span>
-                {currentTerminal && (
-                  <span className={cn(
-                    "h-2 w-2 rounded-full shrink-0",
-                    currentTerminal.canSell !== false ? "bg-emerald-500" : "bg-amber-500"
-                  )} />
+              <Link
+                href="/settings"
+                className={cn(
+                  "h-8 px-2.5 rounded-xl border border-border/70 bg-card hover:bg-muted/60 text-foreground shadow-none transition-all duration-200 flex items-center gap-1.5 group cursor-pointer focus:ring-1 focus:ring-primary/40",
+                  !canTerminalSell && "border-amber-500/60 bg-amber-500/10 text-amber-700 dark:text-amber-300"
                 )}
-              </SelectTrigger>
+                title="Terminal asignada a este puesto de trabajo (Click para ver o cambiar en Ajustes)"
+              >
+                <Laptop className="h-3.5 w-3.5 shrink-0 text-primary group-hover:scale-105 transition-transform" />
+                <span className="hidden group-hover:inline-block max-w-0 group-hover:max-w-[150px] overflow-hidden whitespace-nowrap transition-all duration-200 text-xs font-semibold">
+                  {currentTerminal.name} &bull; {currentTerminal.terminalType || 'TPV'}
+                </span>
+                <span className={cn(
+                  "h-2 w-2 rounded-full shrink-0",
+                  canTerminalSell ? "bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.5)]" : "bg-amber-500"
+                )} />
+                <Lock className="h-2.5 w-2.5 text-muted-foreground/70 hidden sm:inline-block" />
+              </Link>
             </TooltipTrigger>
-            <TooltipContent side="bottom" className="text-xs">
-              <div className="flex flex-col gap-0.5">
-                <span className="font-semibold">Terminal: {currentTerminal?.name || 'Terminal Principal'}</span>
-                <span className="text-[10px] text-muted-foreground">
-                  Tipo: {currentTerminal?.terminalType || 'TPV'} &bull; {currentTerminal?.canSell !== false ? 'Autorizada para emitir ventas' : 'Estación no destinada a ventas'}
+            <TooltipContent side="bottom" className="text-xs max-w-xs">
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center gap-1.5 font-bold">
+                  <Laptop className="h-3.5 w-3.5 text-primary" />
+                  <span>Equipo Físico: {workstationBinding.deviceId}</span>
+                </div>
+                <div className="text-[11px] text-muted-foreground">
+                  Terminal: <strong className="text-foreground">{currentTerminal.name}</strong> ({currentTerminal.terminalType || 'TPV'})
+                </div>
+                <div className="text-[10px] text-muted-foreground">
+                  {canTerminalSell 
+                    ? "✅ Autorizado para emitir ventas y cobros." 
+                    : "⚠️ Terminal operativa no destinada a ventas."}
+                </div>
+                <div className="text-[10px] text-primary font-medium pt-1 border-t">
+                  ⚙️ Configurado en Ajustes &gt; Terminales (Click para ver)
+                </div>
+              </div>
+            </TooltipContent>
+          </Tooltip>
+        ) : (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Link
+                href="/settings"
+                className="h-8 px-2.5 rounded-xl border border-destructive/60 bg-destructive/10 text-destructive hover:bg-destructive/20 shadow-none transition-all duration-200 flex items-center gap-1.5 group cursor-pointer animate-pulse"
+                title="Este equipo no tiene terminal asignada (Click para configurar en Ajustes)"
+              >
+                <AlertOctagon className="h-3.5 w-3.5 shrink-0 text-destructive" />
+                <span className="text-xs font-bold whitespace-nowrap">
+                  ⚠️ Sin Terminal Asignada
+                </span>
+              </Link>
+            </TooltipTrigger>
+            <TooltipContent side="bottom" className="text-xs max-w-xs border-destructive/50">
+              <div className="flex flex-col gap-1 text-destructive">
+                <span className="font-bold flex items-center gap-1">
+                  <AlertOctagon className="h-3.5 w-3.5" /> Equipo No Autorizado
+                </span>
+                <span className="text-[11px] text-foreground">
+                  Este equipo físico no tiene una terminal asignada. No se pueden realizar registros en el sistema.
+                </span>
+                <span className="text-[10px] underline font-semibold text-primary mt-0.5">
+                  Click aquí para asignar una terminal en Ajustes &rarr;
                 </span>
               </div>
             </TooltipContent>
           </Tooltip>
-          <SelectContent className="w-64">
-            {filteredTerminals.map(t => (
-              <SelectItem key={t.id} value={t.id.toString()} className="cursor-pointer py-1.5">
-                <div className="flex items-center justify-between w-full gap-2">
-                  <div className="flex flex-col text-left">
-                    <span className="font-medium text-xs">{t.name}</span>
-                    <span className="text-[10px] text-muted-foreground">{t.terminalType || 'TPV'}</span>
-                  </div>
-                  <Badge 
-                    variant={t.canSell !== false ? "secondary" : "outline"} 
-                    className={cn(
-                      "text-[9px] px-1.5 py-0 shrink-0",
-                      t.canSell !== false 
-                        ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300" 
-                        : "bg-muted text-muted-foreground border-border"
-                    )}
-                  >
-                    {t.canSell !== false ? 'Ventas' : 'Operativa'}
-                  </Badge>
-                </div>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        )}
       </div>
     </TooltipProvider>
   );

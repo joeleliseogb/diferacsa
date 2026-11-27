@@ -770,3 +770,81 @@ export async function savePosSettings(posSettings: PosSettings): Promise<void> {
     settings.posSettings = posSettings;
     await saveSettings(settings);
 }
+
+export const WORKSTATION_BINDING_KEY = 'diferacsa_workstation_binding_v1';
+
+export interface WorkstationBinding {
+  deviceId: string;
+  deviceName: string;
+  terminalId: string | null;
+  assignedAt?: string;
+  assignedBy?: string;
+}
+
+export function getWorkstationBinding(): WorkstationBinding {
+  if (typeof window === 'undefined') {
+    return {
+      deviceId: 'server-mock',
+      deviceName: 'Equipo Servidor',
+      terminalId: '1',
+    };
+  }
+  try {
+    const raw = localStorage.getItem(WORKSTATION_BINDING_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        return parsed;
+      }
+    }
+  } catch (err) {
+    console.error("Error reading workstation binding:", err);
+  }
+
+  // Generar ID único para este dispositivo físico / navegador
+  const newDeviceId = 'DEV-' + Math.random().toString(36).substring(2, 8).toUpperCase();
+  const defaultBinding: WorkstationBinding = {
+    deviceId: newDeviceId,
+    deviceName: `Puesto Local (${newDeviceId})`,
+    terminalId: '1', // Terminal 1 predeterminada para estaciones
+  };
+  try {
+    localStorage.setItem(WORKSTATION_BINDING_KEY, JSON.stringify(defaultBinding));
+  } catch (e) {}
+  return defaultBinding;
+}
+
+export function setWorkstationBinding(binding: Partial<WorkstationBinding>): WorkstationBinding {
+  const current = getWorkstationBinding();
+  const updated: WorkstationBinding = {
+    ...current,
+    ...binding,
+    assignedAt: new Date().toISOString(),
+  };
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(WORKSTATION_BINDING_KEY, JSON.stringify(updated));
+      window.dispatchEvent(new CustomEvent('diferacsa:workstation-changed', { detail: updated }));
+    } catch (e) {
+      console.error("Error saving workstation binding:", e);
+    }
+  }
+  return updated;
+}
+
+export function clearWorkstationBinding(): WorkstationBinding {
+  const current = getWorkstationBinding();
+  const cleared: WorkstationBinding = {
+    ...current,
+    terminalId: null,
+    assignedAt: undefined,
+    assignedBy: undefined,
+  };
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(WORKSTATION_BINDING_KEY, JSON.stringify(cleared));
+      window.dispatchEvent(new CustomEvent('diferacsa:workstation-changed', { detail: cleared }));
+    } catch (e) {}
+  }
+  return cleared;
+}
