@@ -97,6 +97,16 @@ export type StockControlSettings = {
   defaultTransferLeadTimeDays: number;
 };
 
+export interface CreditControlSettings {
+  defaultPaymentTermDays: number; // Plazo estándar de crédito (ej. 30 días)
+  maxOverdueToleranceDays: number; // Días de gracia de mora (0 = estricto, bloqueo inmediato)
+  policyOnLimitOrOverdue: 'allow_cash_only' | 'block_all_sales'; // Política al superar límite o vencimiento
+  branchLiquidityProtectionEnabled: boolean; // Proteger solvencia: si la sucursal no tiene liquidez, no dar fiado
+  branchMinLiquidityRatio: number; // Ratio mínimo de efectivo en caja vs cuentas por cobrar (ej. 0.15 = 15%)
+  minScoreForCredit: number; // Puntos mínimos de scoring/buró para calificar a crédito (0-100)
+  authorizedRolesToGrantCredit: ('Admin' | 'Gerente General' | 'Gerente de Ventas')[];
+}
+
 export interface Settings {
   companyInfo: CompanyInfo;
   branches: Branch[];
@@ -110,6 +120,7 @@ export interface Settings {
   drivers: Driver[];
   posSettings: PosSettings;
   stockSettings?: StockControlSettings;
+  creditSettings?: CreditControlSettings;
   cashRegisterWorkflow: 'flexible' | 'strict';
   permissionsByRole: Record<UserRole, Permission[]>;
   showDashboardAssistant: boolean;
@@ -125,7 +136,7 @@ const initialPermissions: Record<UserRole, Permission[]> = {
     'Gerente de Ventas': [
         'ver-dashboard', 'ver-reportes', 'usar-asistente-ia',
         'acceder-tpv', 'crear-apartados-encargos', 'cambiar-tarifa-individual-tpv', 'autorizar-venta-sin-stock', 'ajustar-stock-tpv', 'solicitar-traslado-tpv', 'cobro-directo-tpv',
-        'ver-clientes', 'crear-clientes', 'editar-clientes',
+        'ver-clientes', 'crear-clientes', 'editar-clientes', 'autorizar-credito', 'evaluar-buro-credito',
         'ver-pedidos', 'crear-pedidos', 'editar-pedidos', 'ver-presupuestos', 'crear-presupuestos', 'editar-presupuestos',
         'ver-entregas', 'crear-entregas', 'editar-entregas', 'emitir-manifiesto-despacho',
         'acceder-caja', 'cobrar-facturas-pendientes', 'abonar-cuenta-cliente', 'certificar-facturas',
@@ -254,6 +265,15 @@ const initialSettings: Settings = {
     interBranchTransferMode: 'auto_reserve_transfer',
     defaultTransferLeadTimeDays: 1,
   },
+  creditSettings: {
+    defaultPaymentTermDays: 30,
+    maxOverdueToleranceDays: 0,
+    policyOnLimitOrOverdue: 'allow_cash_only',
+    branchLiquidityProtectionEnabled: true,
+    branchMinLiquidityRatio: 0.15,
+    minScoreForCredit: 70,
+    authorizedRolesToGrantCredit: ['Admin', 'Gerente General', 'Gerente de Ventas'],
+  },
   cashRegisterWorkflow: 'flexible',
   permissionsByRole: initialPermissions,
   showDashboardAssistant: false,
@@ -325,6 +345,20 @@ function sanitizeSettings(settings: Settings): Settings {
     if (!settings.stockSettings.defaultTransferLeadTimeDays) settings.stockSettings.defaultTransferLeadTimeDays = 1;
   } else {
     settings.stockSettings = JSON.parse(JSON.stringify(initialSettings.stockSettings));
+  }
+
+  if (settings.creditSettings) {
+    if (settings.creditSettings.defaultPaymentTermDays === undefined) settings.creditSettings.defaultPaymentTermDays = 30;
+    if (settings.creditSettings.maxOverdueToleranceDays === undefined) settings.creditSettings.maxOverdueToleranceDays = 0;
+    if (!settings.creditSettings.policyOnLimitOrOverdue) settings.creditSettings.policyOnLimitOrOverdue = 'allow_cash_only';
+    if (settings.creditSettings.branchLiquidityProtectionEnabled === undefined) settings.creditSettings.branchLiquidityProtectionEnabled = true;
+    if (settings.creditSettings.branchMinLiquidityRatio === undefined) settings.creditSettings.branchMinLiquidityRatio = 0.15;
+    if (settings.creditSettings.minScoreForCredit === undefined) settings.creditSettings.minScoreForCredit = 70;
+    if (!settings.creditSettings.authorizedRolesToGrantCredit) {
+      settings.creditSettings.authorizedRolesToGrantCredit = ['Admin', 'Gerente General', 'Gerente de Ventas'];
+    }
+  } else {
+    settings.creditSettings = JSON.parse(JSON.stringify(initialSettings.creditSettings));
   }
 
   // Sincronización automática de permisos por rol para nuevos módulos

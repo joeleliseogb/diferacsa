@@ -28,6 +28,8 @@ export const allPermissions = [
     'ver-clientes',
     'crear-clientes',
     'editar-clientes',
+    'autorizar-credito',
+    'evaluar-buro-credito',
 
     // 5. Ventas, Pedidos y Presupuestos
     'ver-pedidos',
@@ -177,8 +179,18 @@ export const permissionDefinitions: Record<Permission, { label: string; descript
     },
     'editar-clientes': {
         module: 'Clientes y Créditos',
-        label: 'Editar Información y Crédito de Clientes',
-        description: 'Modificar direcciones, límites de crédito, días de gracia y datos fiscales.',
+        label: 'Editar Información de Clientes',
+        description: 'Modificar direcciones, teléfonos, NIT y datos fiscales.',
+    },
+    'autorizar-credito': {
+        module: 'Clientes y Créditos',
+        label: 'Autorizar Línea de Crédito y Fiado',
+        description: 'Aprobar montos de crédito, ampliaciones de límite y condiciones de pago a clientes calificados.',
+    },
+    'evaluar-buro-credito': {
+        module: 'Clientes y Créditos',
+        label: 'Evaluar Scoring y Buró de Crédito',
+        description: 'Analizar historial de pagos, antecedentes de mora, solvencia y registrar dictamen de buró externo.',
     },
 
     // Ventas, Pedidos y Presupuestos

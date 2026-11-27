@@ -9,7 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { PlusCircle, Pencil, Trash2, UploadCloud, ImageIcon, User, Share2, Workflow, Banknote, ShieldCheck, Sparkles, Tag, Lock, Boxes, Truck, AlertTriangle, Eye, Printer } from "lucide-react";
+import { PlusCircle, Pencil, Trash2, UploadCloud, ImageIcon, User, Share2, Workflow, Banknote, ShieldCheck, Sparkles, Tag, Lock, Boxes, Truck, AlertTriangle, Eye, Printer, CreditCard, ShieldAlert } from "lucide-react";
 import { PrintablePaymentReceipt } from "@/components/printable-payment-receipt";
 import { useAuth } from '@/context/auth-context';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -1045,6 +1045,181 @@ export default function SettingsPage() {
           <CardFooter className="border-t px-6 py-4">
             <Button onClick={handleSaveAllSettings} disabled={!isAdmin}>Guardar Reglas de Stock</Button>
           </CardFooter>
+      </Card>
+
+      {/* Tarjeta de Políticas de Crédito, Fiado y Protección de Liquidez */}
+      <Card>
+        <CardHeader>
+          <div className="flex items-center justify-between">
+            <div>
+              <CardTitle className="flex items-center gap-2">
+                <CreditCard className="h-5 w-5 text-emerald-600" />
+                Políticas de Crédito, Fiado y Protección de Liquidez
+              </CardTitle>
+              <CardDescription>
+                Reglas comerciales para conceder crédito, límites necesarios, plazos máximos y protección de solvencia de la sucursal.
+              </CardDescription>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {/* Política ante Límite o Plazo Vencido */}
+            <div className="p-4 rounded-xl border bg-muted/20 space-y-3">
+              <Label className="text-sm font-semibold flex items-center gap-2">
+                <ShieldAlert className="h-4 w-4 text-destructive" />
+                Acción al Alcanzar Límite o Vencer Plazo (el que llegue primero)
+              </Label>
+              <Select
+                value={settings.creditSettings?.policyOnLimitOrOverdue || 'allow_cash_only'}
+                disabled={!isAdmin}
+                onValueChange={(val: 'allow_cash_only' | 'block_all_sales') =>
+                  handleSettingsChange('creditSettings', {
+                    ...settings.creditSettings!,
+                    policyOnLimitOrOverdue: val,
+                  })
+                }
+              >
+                <SelectTrigger className="h-9 text-xs font-medium">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="allow_cash_only">
+                    Permitir seguir vendiendo pero ÚNICAMENTE DE CONTADO (Recomendado)
+                  </SelectItem>
+                  <SelectItem value="block_all_sales">
+                    Prohibir todas las ventas (Bloqueo comercial total al cliente)
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                {settings.creditSettings?.policyOnLimitOrOverdue === 'block_all_sales'
+                  ? 'No se permite emitir ninguna venta (ni de contado ni a crédito) hasta que el cliente abone a su cuenta.'
+                  : 'Se bloquea el crédito ("fiado"), pero el cliente puede seguir comprando en mostrador si paga de contado (Efectivo, Tarjeta o Transferencia).'}
+              </p>
+            </div>
+
+            {/* Protección de Liquidez de la Sucursal */}
+            <div className="p-4 rounded-xl border bg-muted/20 space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="space-y-0.5">
+                  <Label htmlFor="toggle-liquidity-protect" className="text-sm font-semibold flex items-center gap-1.5">
+                    <Banknote className="h-4 w-4 text-emerald-600" />
+                    Protección de Solvencia de la Sucursal
+                  </Label>
+                  <p className="text-xs text-muted-foreground">
+                    Suspende nuevos créditos si la caja de la tienda no tiene liquidez suficiente respecto a su cartera.
+                  </p>
+                </div>
+                <Switch
+                  id="toggle-liquidity-protect"
+                  checked={Boolean(settings.creditSettings?.branchLiquidityProtectionEnabled ?? true)}
+                  disabled={!isAdmin}
+                  onCheckedChange={(checked) =>
+                    handleSettingsChange('creditSettings', {
+                      ...settings.creditSettings!,
+                      branchLiquidityProtectionEnabled: checked,
+                    })
+                  }
+                />
+              </div>
+
+              <div className="pt-2 border-t flex items-center justify-between gap-4">
+                <div className="space-y-0.5">
+                  <Label className="text-xs font-medium">Ratio Mínimo de Solvencia en Caja</Label>
+                  <p className="text-[11px] text-muted-foreground">Fondo mínimo en caja respecto al total de cuentas por cobrar.</p>
+                </div>
+                <Select
+                  value={String(settings.creditSettings?.branchMinLiquidityRatio ?? 0.15)}
+                  disabled={!isAdmin || !settings.creditSettings?.branchLiquidityProtectionEnabled}
+                  onValueChange={(val) =>
+                    handleSettingsChange('creditSettings', {
+                      ...settings.creditSettings!,
+                      branchMinLiquidityRatio: parseFloat(val) || 0.15,
+                    })
+                  }
+                >
+                  <SelectTrigger className="w-[120px] h-8 text-xs font-mono">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="0.10">10%</SelectItem>
+                    <SelectItem value="0.15">15% (Normal)</SelectItem>
+                    <SelectItem value="0.25">25% (Conservador)</SelectItem>
+                    <SelectItem value="0.40">40% (Estricto)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
+            <div className="space-y-1.5 p-3 rounded-lg border bg-card">
+              <Label className="text-xs font-semibold">Plazo Estándar de Crédito</Label>
+              <Input
+                type="number"
+                min="1"
+                max="90"
+                value={settings.creditSettings?.defaultPaymentTermDays ?? 30}
+                disabled={!isAdmin}
+                onChange={(e) =>
+                  handleSettingsChange('creditSettings', {
+                    ...settings.creditSettings!,
+                    defaultPaymentTermDays: Math.max(1, parseInt(e.target.value) || 30),
+                  })
+                }
+                className="h-8 text-xs font-mono"
+              />
+              <p className="text-[11px] text-muted-foreground">Días máximos para cancelar facturas otorgadas al crédito.</p>
+            </div>
+
+            <div className="space-y-1.5 p-3 rounded-lg border bg-card">
+              <Label className="text-xs font-semibold">Tolerancia de Mora (Días de Gracia)</Label>
+              <Input
+                type="number"
+                min="0"
+                max="15"
+                value={settings.creditSettings?.maxOverdueToleranceDays ?? 0}
+                disabled={!isAdmin}
+                onChange={(e) =>
+                  handleSettingsChange('creditSettings', {
+                    ...settings.creditSettings!,
+                    maxOverdueToleranceDays: Math.max(0, parseInt(e.target.value) || 0),
+                  })
+                }
+                className="h-8 text-xs font-mono"
+              />
+              <p className="text-[11px] text-muted-foreground">0 = Bloqueo inmediato al día siguiente del vencimiento.</p>
+            </div>
+
+            <div className="space-y-1.5 p-3 rounded-lg border bg-card">
+              <Label className="text-xs font-semibold">Puntaje Mínimo de Scoring (Buró)</Label>
+              <Input
+                type="number"
+                min="40"
+                max="95"
+                value={settings.creditSettings?.minScoreForCredit ?? 70}
+                disabled={!isAdmin}
+                onChange={(e) =>
+                  handleSettingsChange('creditSettings', {
+                    ...settings.creditSettings!,
+                    minScoreForCredit: Math.max(40, parseInt(e.target.value) || 70),
+                  })
+                }
+                className="h-8 text-xs font-mono"
+              />
+              <p className="text-[11px] text-muted-foreground">Puntos mínimos sobre 100 para aprobar línea de crédito.</p>
+            </div>
+          </div>
+        </CardContent>
+        <CardFooter className="border-t px-6 py-4 flex justify-between items-center bg-muted/20">
+          <div className="text-xs text-muted-foreground">
+            Roles autorizados para conceder o modificar crédito: <strong>Admin</strong>, <strong>Gerente General</strong> y <strong>Gerente de Ventas</strong>.
+          </div>
+          <Button onClick={handleSaveAllSettings} disabled={!isAdmin}>
+            Guardar Políticas de Crédito
+          </Button>
+        </CardFooter>
       </Card>
 
        {/* Tarjeta para Gestión de Sucursales */}

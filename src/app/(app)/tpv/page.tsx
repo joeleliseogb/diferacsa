@@ -55,6 +55,7 @@ import {
   savePurchaseOrder,
   generateNewPurchaseOrderId
 } from '@/lib/servicios';
+import { evaluateCreditTransaction, type CreditEvaluationResult } from "@/lib/credit-scoring-service";
 import type { StockTransfer } from '@/lib/product-service';
 import type { Supplier, PurchaseOrder } from '@/lib/supplier-data';
 import { isPast, parseISO, format, addDays } from "date-fns";
@@ -231,6 +232,17 @@ function TPVContent() {
   }, [substituteRecommendations]);
 
   const [isFinishSaleDialogOpen, setIsFinishSaleDialogOpen] = useState(false);
+  
+  // Credit Evaluation & Blocking Modal State
+  const [creditBlockModal, setCreditBlockModal] = useState<{
+    isOpen: boolean;
+    evaluation: CreditEvaluationResult | null;
+    attemptedType: 'credit' | 'delivery_payment' | 'pending';
+  }>({
+    isOpen: false,
+    evaluation: null,
+    attemptedType: 'credit',
+  });
   
   // New Product Modal State
   const [isNewProductModalOpen, setIsNewProductModalOpen] = useState(false);
@@ -471,7 +483,49 @@ function TPVContent() {
   }, [searchParams, customers]);
 
   const selectedCustomer = useMemo(() => customers.find(c => c.id === selectedCustomerId) || defaultCustomer, [customers, selectedCustomerId]);
-  const hasCredit = useMemo(() => (parseInt(selectedCustomer.creditTerms) || 0) > 0, [selectedCustomer]);
+
+  const parsedCustomerCreditDays = useMemo(() => {
+    if (!selectedCustomer?.creditTerms) return 0;
+    const match = String(selectedCustomer.creditTerms).match(/\d+/);
+    return match ? parseInt(match[0], 10) : 0;
+  }, [selectedCustomer]);
+
+  const parsedCustomerCreditLimit = useMemo(() => {
+    if (!selectedCustomer?.creditLimit) return 0;
+    return parseFloat(String(selectedCustomer.creditLimit).replace(/Q|,/g, '')) || 0;
+  }, [selectedCustomer]);
+
+  const hasCredit = useMemo(() => {
+    if (selectedCustomer.id === '0') return false;
+    return parsedCustomerCreditDays > 0 || parsedCustomerCreditLimit > 0;
+  }, [selectedCustomer.id, parsedCustomerCreditDays, parsedCustomerCreditLimit]);
+
+  const [branchCashBalance, setBranchCashBalance] = useState<number>(86000);
+  const [branchReceivablesTotal, setBranchReceivablesTotal] = useState<number>(12500);
+
+  useEffect(() => {
+    async function loadBranchFinance() {
+      try {
+        const { getCashRegisterMovements } = await import('@/lib/cash-register-service');
+        const movements = await getCashRegisterMovements();
+        const cash = movements
+          .filter(m => m.branchId === selectedBranchId || m.branchId === '1')
+          .reduce((sum, m) => sum + (m.ingreso - m.egreso), 0);
+        setBranchCashBalance(cash);
+
+        const { getAllInvoices } = await import('@/lib/customer-service');
+        const invoices = await getAllInvoices();
+        const rec = invoices
+          .filter((inv: any) => (inv.remaining || 0) > 0 && inv.status !== 'Pagado' && inv.status !== 'Anulado')
+          .reduce((sum: number, inv: any) => sum + (inv.remaining || 0), 0);
+        setBranchReceivablesTotal(rec);
+      } catch {
+        // fallback to state
+      }
+    }
+    loadBranchFinance();
+  }, [selectedBranchId]);
+
   const customerReservations = useMemo(() => {
     return (selectedCustomer?.reservations || []).filter(r => r.status === 'Pendiente' || r.status === 'Listo para Recoger');
   }, [selectedCustomer]);
@@ -707,6 +761,17 @@ function TPVContent() {
   }, [customers]);
 
   const cartTotal = useMemo(() => cart.reduce((total, item) => total + item.price * item.qty, 0), [cart]);
+
+  const currentCreditEvaluation = useMemo(() => {
+    if (selectedCustomer.id === '0') return null;
+    return evaluateCreditTransaction({
+      customer: selectedCustomer,
+      cartTotal: cartTotal,
+      branchCashBalance: branchCashBalance,
+      branchReceivablesTotal: branchReceivablesTotal,
+      settings: settings?.creditSettings,
+    });
+  }, [selectedCustomer, cartTotal, branchCashBalance, branchReceivablesTotal, settings?.creditSettings]);
 
   // Helper para añadir directamente al carrito ignorando límites cuando hay sobreventa autorizada o ajuste
   const applyDirectAddToCart = (
@@ -1466,32 +1531,56 @@ function TPVContent() {
     let saleStatus: Purchase['status'] = 'Pendiente de Pago';
     let notes = '';
 
-    if (type === 'credit') {
-        const creditLimit = parseFloat(selectedCustomer.creditLimit.replace(/Q|,/g, '')) || 0;
-        const currentBalance = parseFloat(selectedCustomer.currentBalance.replace(/Q|,/g, '')) || 0;
-        const newPotentialBalance = currentBalance + cartTotal;
+    // 1. Evaluación Estricta de Crédito y Liquidez de Sucursal
+    const { getCashRegisterMovements } = await import('@/lib/cash-register-service');
+    const branchMovements = await getCashRegisterMovements();
+    const branchCash = branchMovements
+      .filter(m => m.branchId === selectedBranchId || m.branchId === '1')
+      .reduce((sum, m) => sum + (m.ingreso - m.egreso), 0);
 
-        if (newPotentialBalance > creditLimit) {
-            toast({ title: "Límite de crédito excedido", description: `El saldo (Q${newPotentialBalance.toFixed(2)}) excedería el límite (Q${creditLimit.toFixed(2)}).`, variant: "destructive" });
-            return;
-        }
-        
-        const hasOverdueInvoices = selectedCustomer.purchaseHistory.some(inv => 
-            (inv.status === 'Pendiente de Pago' || inv.status === 'Pago Parcial') && inv.dueDate && isPast(parseISO(inv.dueDate))
-        );
-        
-        if(hasOverdueInvoices) {
-            toast({ title: "Cliente con facturas vencidas", description: "No se puede otorgar más crédito.", variant: "destructive" });
-            return;
-        }
-        notes = 'Venta al crédito.';
-        saleStatus = 'Pendiente de Pago';
+    const { getAllInvoices } = await import('@/lib/customer-service');
+    const allInvoices = await getAllInvoices();
+    const branchReceivables = allInvoices
+      .filter((inv: any) => (inv.remaining || 0) > 0 && inv.status !== 'Pagado' && inv.status !== 'Anulado')
+      .reduce((sum: number, inv: any) => sum + (inv.remaining || 0), 0);
+
+    const creditEval = evaluateCreditTransaction({
+      customer: selectedCustomer,
+      cartTotal: cartTotal,
+      branchCashBalance: branchCash,
+      branchReceivablesTotal: branchReceivables,
+      settings: settings?.creditSettings,
+    });
+
+    const policy = settings?.creditSettings?.policyOnLimitOrOverdue || 'allow_cash_only';
+
+    if (type === 'credit') {
+      if (!creditEval.canGrantCredit) {
+        setIsFinishSaleDialogOpen(false);
+        setCreditBlockModal({
+          isOpen: true,
+          evaluation: creditEval,
+          attemptedType: type,
+        });
+        return;
+      }
+      notes = 'Venta al crédito.';
+      saleStatus = 'Pendiente de Pago';
+    } else if (policy === 'block_all_sales' && (creditEval.status === 'blocked_overdue' || creditEval.status === 'blocked_limit_exceeded')) {
+      // Bloqueo total configurado por el administrador
+      setIsFinishSaleDialogOpen(false);
+      setCreditBlockModal({
+        isOpen: true,
+        evaluation: creditEval,
+        attemptedType: type,
+      });
+      return;
     } else if (type === 'delivery_payment') {
-        notes = 'Pago en obra.';
-        saleStatus = 'Pago en Obra';
+      notes = 'Pago en obra.';
+      saleStatus = 'Pago en Obra';
     } else { // 'pending'
-        notes = 'Venta pendiente de cobro en caja.';
-        saleStatus = 'Pendiente de Pago';
+      notes = 'Venta pendiente de cobro en caja.';
+      saleStatus = 'Pendiente de Pago';
     }
     
     const invoiceId = await generateNewInvoiceId(selectedTerminalId);
@@ -1556,6 +1645,36 @@ function TPVContent() {
     if (cart.length === 0) {
         toast({ title: "Carrito vacío", description: "Añade productos para cobrar.", variant: "destructive" });
         return;
+    }
+
+    const policy = settings?.creditSettings?.policyOnLimitOrOverdue || 'allow_cash_only';
+    if (policy === 'block_all_sales' && selectedCustomerId !== '0') {
+      const { getCashRegisterMovements } = await import('@/lib/cash-register-service');
+      const branchMovements = await getCashRegisterMovements();
+      const branchCash = branchMovements
+        .filter(m => m.branchId === selectedBranchId || m.branchId === '1')
+        .reduce((sum, m) => sum + (m.ingreso - m.egreso), 0);
+      const { getAllInvoices } = await import('@/lib/customer-service');
+      const allInvoices = await getAllInvoices();
+      const branchReceivables = allInvoices
+        .filter((inv: any) => (inv.remaining || 0) > 0 && inv.status !== 'Pagado' && inv.status !== 'Anulado')
+        .reduce((sum: number, inv: any) => sum + (inv.remaining || 0), 0);
+      const evalDirect = evaluateCreditTransaction({
+        customer: selectedCustomer,
+        cartTotal: cartTotal,
+        branchCashBalance: branchCash,
+        branchReceivablesTotal: branchReceivables,
+        settings: settings?.creditSettings,
+      });
+      if (evalDirect.status === 'blocked_overdue' || evalDirect.status === 'blocked_limit_exceeded') {
+        setIsFinishSaleDialogOpen(false);
+        setCreditBlockModal({
+          isOpen: true,
+          evaluation: evalDirect,
+          attemptedType: 'pending',
+        });
+        return;
+      }
     }
 
     const invoiceId = await generateNewInvoiceId(selectedTerminalId);
@@ -2365,6 +2484,41 @@ function TPVContent() {
                         </Tooltip>
                     </TooltipProvider>
                 </div>
+
+                {/* Indicador de Crédito y Alerta de Riesgo del Cliente */}
+                {selectedCustomerId !== '0' && currentCreditEvaluation && (
+                  <div className="mt-1.5">
+                    {!currentCreditEvaluation.canGrantCredit ? (
+                      <div 
+                        onClick={() => setCreditBlockModal({ isOpen: true, evaluation: currentCreditEvaluation, attemptedType: 'credit' })}
+                        className="p-2 rounded-md bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-xs flex items-center justify-between cursor-pointer transition-colors"
+                        title="Haga clic para ver el cálculo de abono mínimo indispensable"
+                      >
+                        <div className="flex items-center gap-1.5 truncate">
+                          <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                          <span className="font-semibold truncate">
+                            {currentCreditEvaluation.status === 'blocked_overdue' ? 'Facturas en mora' :
+                             currentCreditEvaluation.status === 'blocked_limit_exceeded' ? 'Límite excedido' :
+                             currentCreditEvaluation.status === 'blocked_low_liquidity' ? 'Liquidez sucursal baja' : 'Crédito restringido'}
+                          </span>
+                        </div>
+                        <Badge variant="outline" className="border-amber-600/50 bg-amber-100/50 dark:bg-amber-900/40 text-[10px] font-bold shrink-0 ml-1">
+                          Abono req: Q{currentCreditEvaluation.minPaymentRequiredToUnlock.toFixed(0)}
+                        </Badge>
+                      </div>
+                    ) : (
+                      <div className="text-[11px] flex items-center justify-between px-2 py-1 rounded bg-muted/30 border border-border/40 text-muted-foreground">
+                        <span className="flex items-center gap-1">
+                          <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+                          Crédito Disp:
+                        </span>
+                        <span className="font-semibold text-foreground">
+                          Q{(currentCreditEvaluation.creditLimit - currentCreditEvaluation.currentBalance).toFixed(2)} (Plazo: {parsedCustomerCreditDays || 30}d)
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
               </CardHeader>
               <CardContent className="flex-grow overflow-y-auto px-1 sm:px-2 pt-0 pb-1">
                  <Table>
@@ -2606,13 +2760,31 @@ function TPVContent() {
                                 )}
                                 {hasCredit && (
                                     <>
-                                        <Button onClick={() => handleSaveSale('credit')} className="w-full justify-start h-auto py-3 text-left" variant="outline">
-                                            <div>
-                                                <p className="font-semibold flex items-center gap-2 text-foreground">
-                                                  <CreditCard className="h-4 w-4 text-amber-600" />
-                                                  Venta al Credito
+                                        <Button 
+                                            onClick={() => handleSaveSale('credit')} 
+                                            className={cn(
+                                                "w-full justify-start h-auto py-3 text-left relative",
+                                                currentCreditEvaluation && !currentCreditEvaluation.canGrantCredit ? "border-amber-500/60 bg-amber-50/50 dark:bg-amber-950/20" : ""
+                                            )} 
+                                            variant="outline"
+                                        >
+                                            <div className="w-full">
+                                                <div className="flex items-center justify-between">
+                                                    <p className="font-semibold flex items-center gap-2 text-foreground">
+                                                      <CreditCard className="h-4 w-4 text-amber-600" />
+                                                      Venta al Crédito (Fiado)
+                                                    </p>
+                                                    {currentCreditEvaluation && !currentCreditEvaluation.canGrantCredit && (
+                                                      <Badge variant="destructive" className="text-[10px] py-0 px-1.5 font-bold">
+                                                        Requiere Abono Q{currentCreditEvaluation.minPaymentRequiredToUnlock.toFixed(0)}
+                                                      </Badge>
+                                                    )}
+                                                </div>
+                                                <p className="text-xs text-muted-foreground mt-0.5">
+                                                  {currentCreditEvaluation && !currentCreditEvaluation.canGrantCredit
+                                                    ? "Crédito restringido: abre la evaluación y fórmula de abono mínimo."
+                                                    : "Afecta el saldo disponible y plazo pactado del cliente."}
                                                 </p>
-                                                <p className="text-xs text-muted-foreground">Afecta el saldo disponible del cliente.</p>
                                             </div>
                                         </Button>
                                         <Button onClick={() => handleSaveSale('delivery_payment')} className="w-full justify-start h-auto py-3 text-left" variant="outline">
@@ -2633,6 +2805,126 @@ function TPVContent() {
                                 )}
                             </div>
                         </DialogContent>
+                    </Dialog>
+
+                    {/* Diálogo de Bloqueo de Crédito / Límite / Facturas Vencidas / Liquidez */}
+                    <Dialog open={creditBlockModal.isOpen} onOpenChange={(open) => setCreditBlockModal(prev => ({ ...prev, isOpen: open }))}>
+                      <DialogContent className="max-w-lg">
+                        <DialogHeader>
+                          <div className="flex items-center gap-2">
+                            <div className={`p-2 rounded-full ${creditBlockModal.evaluation?.canSellCashOnly ? 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300' : 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300'}`}>
+                              <ShieldAlert className="h-6 w-6" />
+                            </div>
+                            <div>
+                              <DialogTitle className="text-lg">
+                                {creditBlockModal.evaluation?.canSellCashOnly 
+                                  ? "Crédito Suspendido: Se Requiere Pago para Despacho" 
+                                  : "Venta Bloqueada por Políticas de Crédito"}
+                              </DialogTitle>
+                              <DialogDescription className="text-xs">
+                                Control de riesgo crediticio y protección de solvencia de Diferacsa.
+                              </DialogDescription>
+                            </div>
+                          </div>
+                        </DialogHeader>
+
+                        {creditBlockModal.evaluation && (
+                          <div className="space-y-4 py-2 text-sm">
+                            <div className="p-3 rounded-lg border bg-muted/30 text-xs space-y-1">
+                              <span className="font-semibold text-foreground">Motivo del Bloqueo:</span>
+                              <p className="text-muted-foreground">{creditBlockModal.evaluation.summaryMessage}</p>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-2 text-xs">
+                              <div className="p-2.5 rounded-md border bg-card">
+                                <span className="text-muted-foreground block text-[11px]">Límite Autorizado</span>
+                                <span className="font-bold text-foreground">Q{creditBlockModal.evaluation.creditLimit.toFixed(2)}</span>
+                              </div>
+                              <div className="p-2.5 rounded-md border bg-card">
+                                <span className="text-muted-foreground block text-[11px]">Saldo con esta Venta</span>
+                                <span className="font-bold text-amber-600 dark:text-amber-400">
+                                  Q{creditBlockModal.evaluation.projectedBalance.toFixed(2)}
+                                </span>
+                              </div>
+                              <div className="p-2.5 rounded-md border bg-card">
+                                <span className="text-muted-foreground block text-[11px]">Facturas en Mora</span>
+                                <span className="font-bold text-red-600">
+                                  Q{creditBlockModal.evaluation.overdueAmount.toFixed(2)}
+                                </span>
+                              </div>
+                              <div className="p-2.5 rounded-md border bg-card">
+                                <span className="text-muted-foreground block text-[11px]">Liquidez Sucursal</span>
+                                <span className={`font-bold ${creditBlockModal.evaluation.branchLiquidityOk ? 'text-emerald-600' : 'text-amber-600'}`}>
+                                  Ratio {((creditBlockModal.evaluation.branchLiquidityRatio) * 100).toFixed(0)}% {creditBlockModal.evaluation.branchLiquidityOk ? '(Óptima)' : '(Restringida)'}
+                                </span>
+                              </div>
+                            </div>
+
+                            {/* Fórmula de Abono Mínimo */}
+                            <div className="p-3.5 rounded-xl border-2 border-primary/30 bg-primary/5 space-y-1">
+                              <div className="flex items-center justify-between">
+                                <span className="font-bold text-xs uppercase tracking-wider text-primary flex items-center gap-1.5">
+                                  <KeyRound className="h-3.5 w-3.5" />
+                                  Abono Mínimo Indispensable para Despachar:
+                                </span>
+                                <span className="text-xl font-extrabold text-primary font-mono">
+                                  Q{creditBlockModal.evaluation.minPaymentRequiredToUnlock.toFixed(2)}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-muted-foreground leading-snug">
+                                Calculado según la fórmula de riesgo: 100% facturas vencidas + excedente sobre límite ({creditBlockModal.evaluation.limitExceededAmount > 0 ? `Q${creditBlockModal.evaluation.limitExceededAmount.toFixed(2)}` : 'Q0.00'}) {!creditBlockModal.evaluation.branchLiquidityOk && '+ reserva por liquidez de sucursal'}.
+                              </p>
+                            </div>
+
+                            {creditBlockModal.evaluation.canSellCashOnly ? (
+                              <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-800 dark:text-emerald-300">
+                                <strong>Opción de Continuidad Comercial:</strong> El cliente puede llevarse esta mercadería si paga de <strong>CONTADO</strong> (Efectivo / Tarjeta / Transferencia) de inmediato.
+                              </div>
+                            ) : (
+                              <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 text-xs text-red-800 dark:text-red-300">
+                                <strong>Política de la Empresa:</strong> Prohibida toda venta (incluido contado) a clientes con mora o límite superado hasta que abonen a su saldo deudor.
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        <DialogFooter className="flex flex-col sm:flex-row gap-2 pt-2">
+                          <Button
+                            variant="secondary"
+                            onClick={() => setCreditBlockModal(prev => ({ ...prev, isOpen: false }))}
+                          >
+                            Cerrar
+                          </Button>
+                          
+                          {creditBlockModal.evaluation?.canSellCashOnly && (
+                            <Button
+                              className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                              onClick={async () => {
+                                setCreditBlockModal(prev => ({ ...prev, isOpen: false }));
+                                toast({
+                                  title: "Cambiado a Venta de Contado",
+                                  description: "Generando factura para cobro inmediato en caja.",
+                                });
+                                await handleSaveSale('pending');
+                              }}
+                            >
+                              <Banknote className="mr-1.5 h-4 w-4" />
+                              Despachar de Contado (Caja)
+                            </Button>
+                          )}
+                          
+                          <Button
+                            asChild
+                            variant="default"
+                            className="bg-primary text-primary-foreground font-semibold"
+                          >
+                            <Link href="/cash-register">
+                              <Wallet className="mr-1.5 h-4 w-4" />
+                              Ir a Caja a Cobrar Abono
+                            </Link>
+                          </Button>
+                        </DialogFooter>
+                      </DialogContent>
                     </Dialog>
                     <div className="grid grid-cols-3 gap-1.5 w-full">
                       <Button variant="outline" size="sm" onClick={handleParkSale} className="px-1 text-xs truncate h-8.5 font-medium justify-center" title="Aparcar venta">

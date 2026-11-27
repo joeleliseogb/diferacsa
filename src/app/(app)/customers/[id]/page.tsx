@@ -1,7 +1,7 @@
 
 'use client'
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useParams } from 'next/navigation';
 import {
   Card,
@@ -33,9 +33,9 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import { ArrowLeft, Edit, FileText, MapPin, Phone, Mail, Home, CreditCard, DollarSign, Tag, Calendar, Package, Clock, Wallet, Percent, ClipboardList, HandCoins, Banknote, Edit3, PlusCircle, Trash2, ShoppingCart, Store } from "lucide-react"
+import { ArrowLeft, Edit, FileText, MapPin, Phone, Mail, Home, CreditCard, DollarSign, Tag, Calendar, Package, Clock, Wallet, Percent, ClipboardList, HandCoins, Banknote, Edit3, PlusCircle, Trash2, ShoppingCart, Store, ShieldCheck, ShieldAlert, Award, AlertTriangle, FileCheck, CheckCircle2, XCircle, TrendingUp, Sliders, CheckSquare } from "lucide-react"
 import Link from "next/link"
-import { getCustomer, registerBulkPayment, type Customer, type PaymentMethod, getPaymentMethods, type PurchaseProduct, type Purchase, addCashRegisterMovement, getAllReservations, getProducts, saveReservation, type Reservation, type ReservationProduct, type Product } from '@/lib/servicios';
+import { getCustomer, registerBulkPayment, saveCustomer, type Customer, type PaymentMethod, getPaymentMethods, type PurchaseProduct, type Purchase, addCashRegisterMovement, getAllReservations, getProducts, saveReservation, type Reservation, type ReservationProduct, type Product } from '@/lib/servicios';
 import { Skeleton } from '@/components/ui/skeleton'
 import { useToast } from '@/hooks/use-toast';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogClose } from '@/components/ui/dialog';
@@ -44,8 +44,19 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
+import { Progress } from '@/components/ui/progress';
+import { Textarea } from '@/components/ui/textarea';
+import { useAuth } from '@/context/auth-context';
+import { calculateCustomerCreditScore, type CreditScoreResult } from '@/lib/credit-scoring-service';
 import { format, isPast, parseISO } from 'date-fns';
 
+
+function formatCreditTerms(terms?: string | number): string {
+  const str = String(terms || '0').trim();
+  if (str === '0' || str.toLowerCase() === 'contado') return 'Contado';
+  if (str.toLowerCase().includes('día')) return str;
+  return `${str} días`;
+}
 
 /**
  * Página de detalle para un cliente específico. Muestra toda la información relevante,
@@ -62,6 +73,18 @@ export default function PaginaDetalleCliente() {
   const [paymentMethod, setPaymentMethod] = useState('');
   const [paymentDoc, setPaymentDoc] = useState('');
   const [availablePaymentMethods, setAvailablePaymentMethods] = useState<PaymentMethod[]>([]);
+
+  // RBAC & Scoring and Credit Application State
+  const { user } = useAuth();
+  const canAuthorizeCredit = user?.role === 'Admin' || user?.role === 'Gerente General' || user?.role === 'Gerente de Ventas';
+  const [bureauScoreInput, setBureauScoreInput] = useState<number>(8);
+  const [solicitedLimit, setSolicitedLimit] = useState<string>('');
+  const [solicitedTerms, setSolicitedTerms] = useState<string>('30');
+  const [cuiDoc, setCuiDoc] = useState<string>('');
+  const [rtuVerified, setRtuVerified] = useState<boolean>(true);
+  const [referencesVerified, setReferencesVerified] = useState<boolean>(true);
+  const [analystNotes, setAnalystNotes] = useState<string>('');
+  const [isAuthorizingCredit, setIsAuthorizingCredit] = useState<boolean>(false);
 
   // State for editing reservations
   const [allProducts, setAllProducts] = useState<Product[]>([]);
@@ -92,6 +115,80 @@ export default function PaginaDetalleCliente() {
     }
     loadDependencies();
   }, [id]);
+
+  useEffect(() => {
+    if (cliente) {
+      const cleanLimit = parseFloat(String(cliente.creditLimit || '0').replace(/Q|,/g, '')) || 0;
+      setSolicitedLimit(cleanLimit > 0 ? cleanLimit.toString() : '15000');
+      const cleanTerms = (cliente.creditTerms || '').match(/\d+/)?.[0] || '30';
+      setSolicitedTerms(cleanTerms);
+    }
+  }, [cliente]);
+
+  const scoreResult = useMemo(() => {
+    if (!cliente) return null;
+    return calculateCustomerCreditScore(cliente, bureauScoreInput);
+  }, [cliente, bureauScoreInput]);
+
+  const handleApproveCredit = async () => {
+    if (!cliente) return;
+    if (!canAuthorizeCredit) {
+      toast({ title: "Sin Autorización", description: "Solo Administrador o Gerentes pueden autorizar líneas de crédito.", variant: "destructive" });
+      return;
+    }
+    const limitNum = parseFloat(solicitedLimit);
+    if (isNaN(limitNum) || limitNum < 0) {
+      toast({ title: "Monto inválido", description: "Ingresa un límite de crédito válido.", variant: "destructive" });
+      return;
+    }
+
+    try {
+      setIsAuthorizingCredit(true);
+      const updatedCustomer: Customer = {
+        ...cliente,
+        creditLimit: `Q${limitNum.toFixed(2)}`,
+        creditTerms: solicitedTerms,
+        notes: (cliente.notes ? cliente.notes + '\n' : '') + `[${new Date().toISOString().split('T')[0]}] Crédito aprobado por ${user?.name || 'Administrador'} (${user?.role || 'Admin'}): Límite Q${limitNum.toFixed(2)}, Plazo ${solicitedTerms} días. Scoring: ${scoreResult?.score || 0}/100 (Tier ${scoreResult?.tier || 'N/A'}). ${analystNotes ? 'Dictamen: ' + analystNotes : ''}`
+      };
+      await saveCustomer(updatedCustomer);
+      setCliente(updatedCustomer);
+      toast({
+        title: "¡Línea de Crédito Autorizada!",
+        description: `Se fijó un límite de Q${limitNum.toFixed(2)} a ${solicitedTerms} días para ${cliente.name}.`,
+      });
+    } catch (e: any) {
+      toast({ title: "Error", description: e.message || "No se pudo actualizar el crédito.", variant: "destructive" });
+    } finally {
+      setIsAuthorizingCredit(false);
+    }
+  };
+
+  const handleRejectCredit = async () => {
+    if (!cliente) return;
+    if (!canAuthorizeCredit) {
+      toast({ title: "Sin Autorización", description: "Solo Administrador o Gerentes pueden modificar políticas de crédito.", variant: "destructive" });
+      return;
+    }
+    try {
+      setIsAuthorizingCredit(true);
+      const updatedCustomer: Customer = {
+        ...cliente,
+        creditLimit: 'Q0.00',
+        creditTerms: '0',
+        notes: (cliente.notes ? cliente.notes + '\n' : '') + `[${new Date().toISOString().split('T')[0]}] Crédito revocado / Solo Contado por ${user?.name || 'Administrador'}. ${analystNotes ? 'Motivo: ' + analystNotes : ''}`
+      };
+      await saveCustomer(updatedCustomer);
+      setCliente(updatedCustomer);
+      toast({
+        title: "Cliente Clasificado: Solo Contado",
+        description: `El crédito de ${cliente.name} ha sido revocado (Límite Q0.00).`,
+      });
+    } catch (e: any) {
+      toast({ title: "Error", description: e.message || "No se pudo actualizar el cliente.", variant: "destructive" });
+    } finally {
+      setIsAuthorizingCredit(false);
+    }
+  };
 
   const handleOpenPaymentDialog = () => {
     const totalDebt = (cliente?.purchaseHistory || [])
@@ -284,10 +381,32 @@ export default function PaginaDetalleCliente() {
           <Avatar className="h-16 w-16 bg-[#1E2538] text-white font-bold text-xl">
             <AvatarFallback className="bg-[#1E2538] text-white font-bold text-xl">{cliente.name ? cliente.name.substring(0, 2).toUpperCase() : 'CL'}</AvatarFallback>
           </Avatar>
-          <div>
-            <CardTitle className="text-2xl">{cliente.name}</CardTitle>
-            <div className="text-sm text-muted-foreground mt-1">
+          <div className="flex-1">
+            <div className="flex flex-wrap items-center gap-3">
+              <CardTitle className="text-2xl">{cliente.name}</CardTitle>
+              {scoreResult && (
+                <Badge variant="outline" className={`font-semibold text-xs py-0.5 px-2.5 ${
+                  scoreResult.tier === 'A' ? 'bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300' :
+                  scoreResult.tier === 'B' ? 'bg-blue-50 text-blue-700 border-blue-300 dark:bg-blue-950/40 dark:text-blue-300' :
+                  scoreResult.tier === 'C' ? 'bg-amber-50 text-amber-700 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300' :
+                  'bg-rose-50 text-rose-700 border-rose-300 dark:bg-rose-950/40 dark:text-rose-300'
+                }`}>
+                  <ShieldCheck className="h-3.5 w-3.5 mr-1" />
+                  Buró: {scoreResult.score}/100 • Tier {scoreResult.tier} ({scoreResult.label.split(' ')[0]})
+                </Badge>
+              )}
+            </div>
+            <div className="text-sm text-muted-foreground mt-1 flex flex-wrap items-center gap-2">
               <Badge variant="secondary">{cliente.type}</Badge>
+              <span className="text-xs text-muted-foreground">• Límite Actual: <strong className="text-foreground">{cliente.creditLimit}</strong></span>
+              <span className="text-xs text-muted-foreground">
+                • Plazo: <strong className="text-foreground">{formatCreditTerms(cliente.creditTerms)}</strong>
+              </span>
+              {parseFloat(String(cliente.currentBalance || '0').replace(/Q|,/g, '')) > 0 && (
+                <Badge variant="destructive" className="text-[11px] py-0 px-2">
+                  Saldo Deudor: {cliente.currentBalance}
+                </Badge>
+              )}
             </div>
           </div>
         </CardHeader>
@@ -307,11 +426,15 @@ export default function PaginaDetalleCliente() {
       
       {/* Sistema de pestañas para el resto de la información */}
       <Tabs defaultValue="overview" className="space-y-4">
-        <TabsList>
+        <TabsList className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 h-auto p-1 gap-1">
           <TabsTrigger value="overview">Resumen</TabsTrigger>
-          <TabsTrigger value="history">Historial de Compras</TabsTrigger>
+          <TabsTrigger value="credit-scoring" className="gap-1.5 font-semibold text-amber-600 dark:text-amber-400">
+            <Award className="h-4 w-4 shrink-0" />
+            Scoring & Buró
+          </TabsTrigger>
+          <TabsTrigger value="history">Historial Compras</TabsTrigger>
           <TabsTrigger value="quotes">Presupuestos</TabsTrigger>
-          <TabsTrigger value="reservations">Apartados y Encargos</TabsTrigger>
+          <TabsTrigger value="reservations">Apartados/Encargos</TabsTrigger>
           <TabsTrigger value="notes">Notas Internas</TabsTrigger>
         </TabsList>
         
@@ -349,7 +472,7 @@ export default function PaginaDetalleCliente() {
                   </div>
                   <div className="flex justify-between items-center">
                     <span className="flex items-center gap-2 text-muted-foreground"><Clock className="h-4 w-4"/> Plazo de Crédito (días)</span>
-                    <span className="font-semibold">{cliente.creditTerms === '0' ? 'Contado' : `${cliente.creditTerms} días`}</span>
+                    <span className="font-semibold">{formatCreditTerms(cliente.creditTerms)}</span>
                   </div>
                   <div className="flex justify-between items-center">
                     <span className="flex items-center gap-2 text-muted-foreground"><Wallet className="h-4 w-4"/> Saldo Actual</span>
@@ -670,6 +793,378 @@ export default function PaginaDetalleCliente() {
                  )}
               </CardContent>
             </Card>
+        </TabsContent>
+        
+        {/* Tab: Scoring y Buró de Crédito */}
+        <TabsContent value="credit-scoring" className="space-y-6">
+          {scoreResult && (
+            <>
+              {/* Tarjetas Principales de Scoring y Recomendación */}
+              <div className="grid md:grid-cols-2 gap-6">
+                <Card className="border-2 border-primary/20 shadow-sm">
+                  <CardHeader className="pb-3">
+                    <div className="flex items-center justify-between">
+                      <CardTitle className="text-xl flex items-center gap-2">
+                        <Award className="h-5 w-5 text-amber-500" />
+                        Calificación Crediticia y Buró
+                      </CardTitle>
+                      <Badge className={`text-sm px-3 py-1 font-bold ${
+                        scoreResult.tier === 'A' ? 'bg-emerald-600 hover:bg-emerald-700 text-white' :
+                        scoreResult.tier === 'B' ? 'bg-blue-600 hover:bg-blue-700 text-white' :
+                        scoreResult.tier === 'C' ? 'bg-amber-600 hover:bg-amber-700 text-white' :
+                        'bg-red-600 hover:bg-red-700 text-white'
+                      }`}>
+                        Tier {scoreResult.tier} ({scoreResult.score}/100 pts)
+                      </Badge>
+                    </div>
+                    <CardDescription>
+                      Evaluación cuantitativa de riesgo crediticio según historial de pagos, formalidad y solvencia.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <div className="space-y-2">
+                      <div className="flex justify-between items-baseline">
+                        <span className="font-semibold text-2xl tracking-tight">{scoreResult.score} <span className="text-sm font-normal text-muted-foreground">/ 100 puntos</span></span>
+                        <span className="text-sm font-semibold">{scoreResult.label}</span>
+                      </div>
+                      <Progress 
+                        value={scoreResult.score} 
+                        className={`h-3 ${
+                          scoreResult.tier === 'A' ? '[&>div]:bg-emerald-500' :
+                          scoreResult.tier === 'B' ? '[&>div]:bg-blue-500' :
+                          scoreResult.tier === 'C' ? '[&>div]:bg-amber-500' :
+                          '[&>div]:bg-red-500'
+                        }`} 
+                      />
+                    </div>
+
+                    <div className="p-3.5 rounded-lg bg-muted/40 border text-xs space-y-1.5">
+                      <div className="font-semibold text-foreground flex items-center gap-1.5">
+                        {scoreResult.tier === 'A' || scoreResult.tier === 'B' ? (
+                          <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                        ) : scoreResult.tier === 'C' ? (
+                          <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+                        ) : (
+                          <XCircle className="h-4 w-4 text-red-600 shrink-0" />
+                        )}
+                        <span>Diagnóstico de Viabilidad:</span>
+                      </div>
+                      <p className="text-muted-foreground leading-relaxed">
+                        {scoreResult.tier === 'A' && "Cliente óptimo con alto respaldo fiscal y cumplimiento impecable. Aprobado para crédito extendido."}
+                        {scoreResult.tier === 'B' && "Cliente confiable con historial satisfactorio. Aprobado para crédito operativo con plazos moderados."}
+                        {scoreResult.tier === 'C' && "Cliente de riesgo moderado o historial reciente. Se recomienda exigir garantía o limitar montos."}
+                        {scoreResult.tier === 'D' && "ALTO RIESGO: Cliente sin identificación fiscal (C/F), con mora o sin solvencia. Política estricta: ÚNICAMENTE VENTAS DE CONTADO."}
+                      </p>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                <Card className="border shadow-sm">
+                  <CardHeader className="pb-3">
+                    <CardTitle className="text-xl flex items-center gap-2">
+                      <TrendingUp className="h-5 w-5 text-sky-500" />
+                      Límite Necesario y Condiciones
+                    </CardTitle>
+                    <CardDescription>
+                      Comparativa entre el límite actual fijado y el límite sugerido por el modelo.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="p-3 rounded-lg border bg-background space-y-1">
+                        <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Límite Sugerido</span>
+                        <p className="text-xl font-bold text-primary">
+                          Q{scoreResult.recommendedLimit.toLocaleString('es-GT', { minimumFractionDigits: 2 })}
+                        </p>
+                        <span className="text-[11px] text-muted-foreground">Plazo máx: <strong>{scoreResult.recommendedTermDays} días</strong></span>
+                      </div>
+                      <div className="p-3 rounded-lg border bg-background space-y-1">
+                        <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Límite Actual</span>
+                        <p className="text-xl font-bold text-foreground">{cliente.creditLimit}</p>
+                        <span className="text-[11px] text-muted-foreground">Plazo ficha: <strong>{formatCreditTerms(cliente.creditTerms)}</strong></span>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2 text-xs border-t pt-3">
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Saldo Pendiente Actual:</span>
+                        <span className={`font-bold ${parseFloat(String(cliente.currentBalance || '0').replace(/Q|,/g, '')) > 0 ? 'text-red-600' : 'text-foreground'}`}>
+                          {cliente.currentBalance}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Crédito Disponible Actual:</span>
+                        <span className="font-semibold text-foreground">
+                          Q{Math.max(0, (parseFloat(String(cliente.creditLimit || '0').replace(/Q|,/g, '')) || 0) - (parseFloat(String(cliente.currentBalance || '0').replace(/Q|,/g, '')) || 0)).toFixed(2)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Total Compras Históricas:</span>
+                        <span className="font-semibold">{cliente.purchaseHistory?.length || 0} compras ({cliente.totalSpent})</span>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              </div>
+
+              {/* Desglose de los 5 Pilares de Calificación */}
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-lg flex items-center gap-2">
+                    <Sliders className="h-5 w-5 text-indigo-500" />
+                    Desglose de los 5 Factores de Riesgo
+                  </CardTitle>
+                  <CardDescription>
+                    Puntaje obtenido en cada componente de la evaluación de crédito (Total: 100 puntos).
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <div className="grid md:grid-cols-2 gap-4">
+                    {/* Pilar 1 */}
+                    <div className="p-3.5 rounded-lg border bg-card space-y-1.5">
+                      <div className="flex justify-between items-center text-sm font-semibold">
+                        <span className="flex items-center gap-1.5 text-foreground">
+                          <FileText className="h-4 w-4 text-blue-500" />
+                          1. Formalidad Fiscal
+                        </span>
+                        <span className="font-mono text-primary font-bold">
+                          {scoreResult.breakdown.fiscalFormal.points} / {scoreResult.breakdown.fiscalFormal.max} pts
+                        </span>
+                      </div>
+                      <Progress value={(scoreResult.breakdown.fiscalFormal.points / scoreResult.breakdown.fiscalFormal.max) * 100} className="h-2" />
+                      <p className="text-xs text-muted-foreground">{scoreResult.breakdown.fiscalFormal.details}</p>
+                    </div>
+
+                    {/* Pilar 2 */}
+                    <div className="p-3.5 rounded-lg border bg-card space-y-1.5">
+                      <div className="flex justify-between items-center text-sm font-semibold">
+                        <span className="flex items-center gap-1.5 text-foreground">
+                          <ShoppingCart className="h-4 w-4 text-emerald-500" />
+                          2. Historial de Compras
+                        </span>
+                        <span className="font-mono text-primary font-bold">
+                          {scoreResult.breakdown.purchaseHistory.points} / {scoreResult.breakdown.purchaseHistory.max} pts
+                        </span>
+                      </div>
+                      <Progress value={(scoreResult.breakdown.purchaseHistory.points / scoreResult.breakdown.purchaseHistory.max) * 100} className="h-2" />
+                      <p className="text-xs text-muted-foreground">{scoreResult.breakdown.purchaseHistory.details}</p>
+                    </div>
+
+                    {/* Pilar 3 */}
+                    <div className="p-3.5 rounded-lg border bg-card space-y-1.5">
+                      <div className="flex justify-between items-center text-sm font-semibold">
+                        <span className="flex items-center gap-1.5 text-foreground">
+                          <Clock className="h-4 w-4 text-amber-500" />
+                          3. Puntualidad en Pagos
+                        </span>
+                        <span className="font-mono text-primary font-bold">
+                          {scoreResult.breakdown.paymentPunctuality.points} / {scoreResult.breakdown.paymentPunctuality.max} pts
+                        </span>
+                      </div>
+                      <Progress value={(scoreResult.breakdown.paymentPunctuality.points / scoreResult.breakdown.paymentPunctuality.max) * 100} className="h-2" />
+                      <p className="text-xs text-muted-foreground">{scoreResult.breakdown.paymentPunctuality.details}</p>
+                    </div>
+
+                    {/* Pilar 4 */}
+                    <div className="p-3.5 rounded-lg border bg-card space-y-1.5">
+                      <div className="flex justify-between items-center text-sm font-semibold">
+                        <span className="flex items-center gap-1.5 text-foreground">
+                          <Wallet className="h-4 w-4 text-purple-500" />
+                          4. Nivel de Endeudamiento
+                        </span>
+                        <span className="font-mono text-primary font-bold">
+                          {scoreResult.breakdown.debtRatio.points} / {scoreResult.breakdown.debtRatio.max} pts
+                        </span>
+                      </div>
+                      <Progress value={(scoreResult.breakdown.debtRatio.points / scoreResult.breakdown.debtRatio.max) * 100} className="h-2" />
+                      <p className="text-xs text-muted-foreground">{scoreResult.breakdown.debtRatio.details}</p>
+                    </div>
+                  </div>
+
+                  {/* Pilar 5 - Buró Externo */}
+                  <div className="p-3.5 rounded-lg border bg-card space-y-2 mt-2">
+                    <div className="flex justify-between items-center text-sm font-semibold">
+                      <span className="flex items-center gap-1.5 text-foreground">
+                        <ShieldCheck className="h-4 w-4 text-cyan-600" />
+                        5. Buró Externo y Referencias Comerciales
+                      </span>
+                      <span className="font-mono text-primary font-bold">
+                        {scoreResult.breakdown.externalBureau.points} / {scoreResult.breakdown.externalBureau.max} pts
+                      </span>
+                    </div>
+                    <Progress value={(scoreResult.breakdown.externalBureau.points / scoreResult.breakdown.externalBureau.max) * 100} className="h-2" />
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+                      <p className="text-xs text-muted-foreground flex-1">{scoreResult.breakdown.externalBureau.details}</p>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <Label htmlFor="bureau-slider" className="text-xs text-muted-foreground">Ajustar Nota Buró (0-10):</Label>
+                        <Input
+                          id="bureau-slider"
+                          type="number"
+                          min={0}
+                          max={10}
+                          value={bureauScoreInput}
+                          onChange={(e) => setBureauScoreInput(Math.min(10, Math.max(0, parseInt(e.target.value, 10) || 0)))}
+                          className="w-16 h-8 text-center font-bold"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+
+              {/* Formulario Oficial de Solicitud y Autorización de Crédito */}
+              <Card className="border-t-4 border-t-primary shadow-sm">
+                <CardHeader>
+                  <CardTitle className="text-xl flex items-center gap-2">
+                    <FileCheck className="h-5 w-5 text-primary" />
+                    Formulario de Solicitud y Autorización de Crédito
+                  </CardTitle>
+                  <CardDescription>
+                    Complete la solicitud formal con documentos de respaldo, plazo y dictamen para actualizar el límite en el sistema.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-5">
+                  <div className="grid sm:grid-cols-2 md:grid-cols-4 gap-4">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="sol-limit" className="text-xs font-semibold">Límite Solicitado (Q) *</Label>
+                      <Input
+                        id="sol-limit"
+                        type="number"
+                        placeholder="Ej. 25000"
+                        value={solicitedLimit}
+                        onChange={(e) => setSolicitedLimit(e.target.value)}
+                        className="font-bold"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="sol-terms" className="text-xs font-semibold">Plazo de Pago (Días) *</Label>
+                      <Select value={solicitedTerms} onValueChange={setSolicitedTerms}>
+                        <SelectTrigger id="sol-terms">
+                          <SelectValue placeholder="Seleccionar plazo" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="7">7 Días (Semanal)</SelectItem>
+                          <SelectItem value="15">15 Días (Quincenal)</SelectItem>
+                          <SelectItem value="30">30 Días (Mensual estándar)</SelectItem>
+                          <SelectItem value="45">45 Días (Proyectos)</SelectItem>
+                          <SelectItem value="60">60 Días (Licitaciones/Grandes)</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="cui-doc" className="text-xs font-semibold">DPI / CUI del Titular o Representante</Label>
+                      <Input
+                        id="cui-doc"
+                        placeholder="Ej. 2489 12345 0101"
+                        value={cuiDoc}
+                        onChange={(e) => setCuiDoc(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="bureau-agency" className="text-xs font-semibold">Buró Consultado</Label>
+                      <Select defaultValue="infornet">
+                        <SelectTrigger id="bureau-agency">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="infornet">Infornet Guatemala</SelectItem>
+                          <SelectItem value="transunion">TransUnion Buró</SelectItem>
+                          <SelectItem value="dicom">DICOM / Equifax</SelectItem>
+                          <SelectItem value="referencias">Referencias Comerciales Directas</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+
+                  {/* Checklist de Documentos y Verificación */}
+                  <div className="p-3.5 rounded-lg border bg-muted/20 space-y-2">
+                    <span className="text-xs font-bold text-foreground block">Verificación de Documentación Fiscal y Garantías:</span>
+                    <div className="grid sm:grid-cols-3 gap-3 text-xs">
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={rtuVerified}
+                          onChange={(e) => setRtuVerified(e.target.checked)}
+                          className="rounded text-primary focus:ring-primary h-4 w-4"
+                        />
+                        <span>Constancia RTU SAT Verificada</span>
+                      </label>
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={referencesVerified}
+                          onChange={(e) => setReferencesVerified(e.target.checked)}
+                          className="rounded text-primary focus:ring-primary h-4 w-4"
+                        />
+                        <span>Referencias Comerciales Positivas</span>
+                      </label>
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          defaultChecked
+                          className="rounded text-primary focus:ring-primary h-4 w-4"
+                        />
+                        <span>Recibo de Agua/Luz (Domicilio comprobado)</span>
+                      </label>
+                    </div>
+                  </div>
+
+                  {/* Dictamen del Analista */}
+                  <div className="space-y-1.5">
+                    <Label htmlFor="analyst-notes" className="text-xs font-semibold">
+                      Dictamen del Analista de Crédito / Observaciones
+                    </Label>
+                    <Textarea
+                      id="analyst-notes"
+                      placeholder="Indique la justificación de la concesión, observaciones de solvencia del cliente, obras activas o garantías constituidas..."
+                      value={analystNotes}
+                      onChange={(e) => setAnalystNotes(e.target.value)}
+                      rows={3}
+                    />
+                  </div>
+
+                  {/* Acciones y Autorización (RBAC) */}
+                  <div className="border-t pt-4 flex flex-col sm:flex-row items-center justify-between gap-3">
+                    <div className="text-xs text-muted-foreground">
+                      {canAuthorizeCredit ? (
+                        <span className="text-emerald-700 dark:text-emerald-400 font-medium flex items-center gap-1.5">
+                          <CheckCircle2 className="h-4 w-4" />
+                          Usuario actual ({user?.role}): Autorizado para aprobar créditos.
+                        </span>
+                      ) : (
+                        <span className="text-amber-700 dark:text-amber-400 font-medium flex items-center gap-1.5">
+                          <AlertTriangle className="h-4 w-4" />
+                          Modo Consulta: Solo Administrador o Gerentes pueden aprobar o modificar créditos.
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2.5 w-full sm:w-auto justify-end">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="text-destructive hover:bg-destructive/10 border-destructive/30"
+                        disabled={!canAuthorizeCredit || isAuthorizingCredit}
+                        onClick={handleRejectCredit}
+                      >
+                        <XCircle className="mr-1.5 h-4 w-4" />
+                        Rechazar / Solo Contado
+                      </Button>
+                      <Button
+                        type="button"
+                        className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                        disabled={!canAuthorizeCredit || isAuthorizingCredit}
+                        onClick={handleApproveCredit}
+                      >
+                        <CheckCircle2 className="mr-1.5 h-4 w-4" />
+                        {isAuthorizingCredit ? "Guardando..." : "Aprobar Línea de Crédito"}
+                      </Button>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            </>
+          )}
         </TabsContent>
         
         <TabsContent value="notes">
