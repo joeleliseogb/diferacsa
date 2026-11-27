@@ -34,7 +34,16 @@ import {
   SidebarMenuSub,
   SidebarMenuSubItem,
   SidebarMenuSubButton,
+  useSidebar,
 } from '@/components/ui/sidebar'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { cn } from "@/lib/utils"
 import type { Permission } from "@/lib/auth-service"
@@ -69,6 +78,8 @@ export function MainNav() {
   const { user } = useAuth();
   const currentUserRole: UserRole = user?.role || 'Admin';
   const { hasPermission, hasAnyPermission, loading } = usePermissions(currentUserRole);
+  const { state, isMobile } = useSidebar();
+  const isCollapsed = !isMobile && state === "collapsed";
 
   const mainMenuItems = [
     { href: "/dashboard", label: "Dashboard", icon: LayoutGrid, permission: 'ver-dashboard' as Permission },
@@ -155,39 +166,83 @@ export function MainNav() {
           <SidebarMenu className="gap-1">
             {/* Módulo Desplegable de Ventas */}
             {hasAnyPermission(salesPermissions) && (
-              <Collapsible asChild open={isSalesOpen} onOpenChange={setIsSalesOpen}>
+              isCollapsed ? (
                 <SidebarMenuItem>
-                  <CollapsibleTrigger asChild>
-                    <SidebarMenuButton
-                      isActive={isSalesActive}
-                      className="justify-between group-data-[collapsible=icon]:justify-center"
-                      tooltip="Ventas"
-                    >
-                      <div className="flex items-center gap-2.5 group-data-[collapsible=icon]:gap-0">
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <SidebarMenuButton
+                        isActive={isSalesActive}
+                        className="justify-center h-9 w-9 p-0 group-data-[collapsible=icon]:!p-0 cursor-pointer"
+                      >
                         <ShoppingCart className="w-4.5 h-4.5 flex-shrink-0" />
-                        <span className="group-data-[collapsible=icon]:hidden">Ventas</span>
-                      </div>
-                      <ChevronRight className={cn("h-4 w-4 transition-transform duration-200 text-muted-foreground group-data-[collapsible=icon]:hidden", isSalesOpen && "rotate-90 text-primary")} />
-                    </SidebarMenuButton>
-                  </CollapsibleTrigger>
-                  <CollapsibleContent>
-                    <SidebarMenuSub className="my-1 border-l-2 border-primary/20">
+                        <span className="sr-only">Ventas</span>
+                      </SidebarMenuButton>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent
+                      side="right"
+                      align="start"
+                      sideOffset={14}
+                      className="w-56 p-1.5 shadow-2xl border border-border bg-card rounded-2xl z-50 animate-in fade-in-0 zoom-in-95 data-[side=right]:slide-in-from-left-2"
+                    >
+                      <DropdownMenuLabel className="flex items-center gap-2 text-xs font-bold px-2 py-1.5 text-foreground">
+                        <ShoppingCart className="w-4 h-4 text-primary" />
+                        <span>Ventas y Finanzas</span>
+                      </DropdownMenuLabel>
+                      <DropdownMenuSeparator className="my-1 opacity-60" />
                       {salesSubItems.map((item) => (
                         hasPermission(item.permission) && (
-                          <SidebarMenuSubItem key={item.href}>
-                            <SidebarMenuSubButton asChild isActive={pathname.startsWith(item.href)}>
-                              <Link href={item.href}>
-                                <item.icon className="w-4 h-4 flex-shrink-0" />
-                                <span>{item.label}</span>
-                              </Link>
-                            </SidebarMenuSubButton>
-                          </SidebarMenuSubItem>
+                          <DropdownMenuItem key={item.href} asChild className="cursor-pointer rounded-xl py-2 px-2.5 my-0.5 focus:bg-primary/10">
+                            <Link
+                              href={item.href}
+                              className={cn(
+                                "flex items-center gap-2.5 w-full text-xs font-medium transition-colors",
+                                pathname.startsWith(item.href) ? "text-primary font-bold bg-primary/10" : "text-foreground hover:text-primary"
+                              )}
+                            >
+                              <item.icon className={cn("w-4 h-4 flex-shrink-0", pathname.startsWith(item.href) ? "text-primary" : "text-muted-foreground")} />
+                              <span>{item.label}</span>
+                            </Link>
+                          </DropdownMenuItem>
                         )
                       ))}
-                    </SidebarMenuSub>
-                  </CollapsibleContent>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 </SidebarMenuItem>
-              </Collapsible>
+              ) : (
+                <Collapsible asChild open={isSalesOpen} onOpenChange={setIsSalesOpen}>
+                  <SidebarMenuItem>
+                    <CollapsibleTrigger asChild>
+                      <SidebarMenuButton
+                        isActive={isSalesActive}
+                        className="justify-between group-data-[collapsible=icon]:justify-center"
+                        tooltip="Ventas"
+                      >
+                        <div className="flex items-center gap-2.5 group-data-[collapsible=icon]:gap-0">
+                          <ShoppingCart className="w-4.5 h-4.5 flex-shrink-0" />
+                          <span className="group-data-[collapsible=icon]:hidden">Ventas</span>
+                        </div>
+                        <ChevronRight className={cn("h-4 w-4 transition-transform duration-200 text-muted-foreground group-data-[collapsible=icon]:hidden", isSalesOpen && "rotate-90 text-primary")} />
+                      </SidebarMenuButton>
+                    </CollapsibleTrigger>
+                    <CollapsibleContent>
+                      <SidebarMenuSub className="my-1 border-l-2 border-primary/20">
+                        {salesSubItems.map((item) => (
+                          hasPermission(item.permission) && (
+                            <SidebarMenuSubItem key={item.href}>
+                              <SidebarMenuSubButton asChild isActive={pathname.startsWith(item.href)}>
+                                <Link href={item.href}>
+                                  <item.icon className="w-4 h-4 flex-shrink-0" />
+                                  <span>{item.label}</span>
+                                </Link>
+                              </SidebarMenuSubButton>
+                            </SidebarMenuSubItem>
+                          )
+                        ))}
+                      </SidebarMenuSub>
+                    </CollapsibleContent>
+                  </SidebarMenuItem>
+                </Collapsible>
+              )
             )}
 
             {/* Facturación y Compras */}
@@ -242,48 +297,106 @@ export function MainNav() {
         <SidebarGroupContent>
           <SidebarMenu className="gap-1">
             {hasAnyPermission(settingsPermissions) && (
-              <Collapsible asChild open={isSettingsOpen} onOpenChange={setIsSettingsOpen}>
+              isCollapsed ? (
                 <SidebarMenuItem>
-                  <CollapsibleTrigger asChild>
-                    <SidebarMenuButton
-                      isActive={isSettingsActive}
-                      className="justify-between group-data-[collapsible=icon]:justify-center"
-                      tooltip="Configuración"
-                    >
-                      <div className="flex items-center gap-2.5 group-data-[collapsible=icon]:gap-0">
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <SidebarMenuButton
+                        isActive={isSettingsActive}
+                        className="justify-center h-9 w-9 p-0 group-data-[collapsible=icon]:!p-0 cursor-pointer"
+                      >
                         <Settings className="w-4.5 h-4.5 flex-shrink-0" />
-                        <span className="group-data-[collapsible=icon]:hidden">Configuración</span>
-                      </div>
-                      <ChevronRight className={cn("h-4 w-4 transition-transform duration-200 text-muted-foreground group-data-[collapsible=icon]:hidden", isSettingsOpen && "rotate-90 text-primary")} />
-                    </SidebarMenuButton>
-                  </CollapsibleTrigger>
-                  <CollapsibleContent>
-                    <SidebarMenuSub className="my-1 border-l-2 border-primary/20">
+                        <span className="sr-only">Configuración</span>
+                      </SidebarMenuButton>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent
+                      side="right"
+                      align="start"
+                      sideOffset={14}
+                      className="w-56 p-1.5 shadow-2xl border border-border bg-card rounded-2xl z-50 animate-in fade-in-0 zoom-in-95 data-[side=right]:slide-in-from-left-2"
+                    >
+                      <DropdownMenuLabel className="flex items-center gap-2 text-xs font-bold px-2 py-1.5 text-foreground">
+                        <Settings className="w-4 h-4 text-primary" />
+                        <span>Sistema y Configuración</span>
+                      </DropdownMenuLabel>
+                      <DropdownMenuSeparator className="my-1 opacity-60" />
                       {hasPermission('acceder-configuracion') && (
-                        <SidebarMenuSubItem>
-                          <SidebarMenuSubButton asChild isActive={pathname === '/settings'}>
-                            <Link href="/settings">
-                              <span>General</span>
-                            </Link>
-                          </SidebarMenuSubButton>
-                        </SidebarMenuSubItem>
+                        <DropdownMenuItem asChild className="cursor-pointer rounded-xl py-2 px-2.5 my-0.5 focus:bg-primary/10">
+                          <Link
+                            href="/settings"
+                            className={cn(
+                              "flex items-center gap-2.5 w-full text-xs font-medium transition-colors",
+                              pathname === '/settings' ? "text-primary font-bold bg-primary/10" : "text-foreground hover:text-primary"
+                            )}
+                          >
+                            <Settings className={cn("w-4 h-4 flex-shrink-0", pathname === '/settings' ? "text-primary" : "text-muted-foreground")} />
+                            <span>General</span>
+                          </Link>
+                        </DropdownMenuItem>
                       )}
                       {settingsSubItems.map((item) => (
                         hasPermission(item.permission) && (
-                          <SidebarMenuSubItem key={item.href}>
-                            <SidebarMenuSubButton asChild isActive={pathname.startsWith(item.href)}>
-                              <Link href={item.href}>
-                                <item.icon className="w-4 h-4 flex-shrink-0" />
-                                <span>{item.label}</span>
+                          <DropdownMenuItem key={item.href} asChild className="cursor-pointer rounded-xl py-2 px-2.5 my-0.5 focus:bg-primary/10">
+                            <Link
+                              href={item.href}
+                              className={cn(
+                                "flex items-center gap-2.5 w-full text-xs font-medium transition-colors",
+                                pathname.startsWith(item.href) ? "text-primary font-bold bg-primary/10" : "text-foreground hover:text-primary"
+                              )}
+                            >
+                              <item.icon className={cn("w-4 h-4 flex-shrink-0", pathname.startsWith(item.href) ? "text-primary" : "text-muted-foreground")} />
+                              <span>{item.label}</span>
+                            </Link>
+                          </DropdownMenuItem>
+                        )
+                      ))}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </SidebarMenuItem>
+              ) : (
+                <Collapsible asChild open={isSettingsOpen} onOpenChange={setIsSettingsOpen}>
+                  <SidebarMenuItem>
+                    <CollapsibleTrigger asChild>
+                      <SidebarMenuButton
+                        isActive={isSettingsActive}
+                        className="justify-between group-data-[collapsible=icon]:justify-center"
+                        tooltip="Configuración"
+                      >
+                        <div className="flex items-center gap-2.5 group-data-[collapsible=icon]:gap-0">
+                          <Settings className="w-4.5 h-4.5 flex-shrink-0" />
+                          <span className="group-data-[collapsible=icon]:hidden">Configuración</span>
+                        </div>
+                        <ChevronRight className={cn("h-4 w-4 transition-transform duration-200 text-muted-foreground group-data-[collapsible=icon]:hidden", isSettingsOpen && "rotate-90 text-primary")} />
+                      </SidebarMenuButton>
+                    </CollapsibleTrigger>
+                    <CollapsibleContent>
+                      <SidebarMenuSub className="my-1 border-l-2 border-primary/20">
+                        {hasPermission('acceder-configuracion') && (
+                          <SidebarMenuSubItem>
+                            <SidebarMenuSubButton asChild isActive={pathname === '/settings'}>
+                              <Link href="/settings">
+                                <span>General</span>
                               </Link>
                             </SidebarMenuSubButton>
                           </SidebarMenuSubItem>
-                        )
-                      ))}
-                    </SidebarMenuSub>
-                  </CollapsibleContent>
-                </SidebarMenuItem>
-              </Collapsible>
+                        )}
+                        {settingsSubItems.map((item) => (
+                          hasPermission(item.permission) && (
+                            <SidebarMenuSubItem key={item.href}>
+                              <SidebarMenuSubButton asChild isActive={pathname.startsWith(item.href)}>
+                                <Link href={item.href}>
+                                  <item.icon className="w-4 h-4 flex-shrink-0" />
+                                  <span>{item.label}</span>
+                                </Link>
+                              </SidebarMenuSubButton>
+                            </SidebarMenuSubItem>
+                          )
+                        ))}
+                      </SidebarMenuSub>
+                    </CollapsibleContent>
+                  </SidebarMenuItem>
+                </Collapsible>
+              )
             )}
           </SidebarMenu>
         </SidebarGroupContent>
