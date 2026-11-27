@@ -94,8 +94,8 @@ export default function QuotesPage() {
                                 </TableRow>
                             ))
                         ) : (
-                            quotes.map((quote) => (
-                                <TableRow key={quote.id}>
+                            quotes.map((quote, idx) => (
+                                <TableRow key={`quote-${quote.id}-${idx}`}>
                                 <TableCell className="font-medium">{quote.id}</TableCell>
                                 <TableCell>{quote.customerName}</TableCell>
                                 <TableCell>{quote.date}</TableCell>

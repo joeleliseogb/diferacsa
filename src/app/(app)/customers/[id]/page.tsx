@@ -694,8 +694,8 @@ export default function PaginaDetalleCliente() {
               <CardContent>
                 {(cliente.quotes || []).length > 0 ? (
                   <Accordion type="single" collapsible className="w-full">
-                    {(cliente.quotes || []).map((presupuesto) => (
-                      <AccordionItem value={presupuesto.id} key={presupuesto.id}>
+                    {(cliente.quotes || []).map((presupuesto, idx) => (
+                      <AccordionItem value={presupuesto.id} key={`quote-${presupuesto.id}-${idx}`}>
                         <AccordionTrigger className="hover:no-underline">
                           <div className="flex justify-between items-center w-full pr-4">
                             <div className="text-left">

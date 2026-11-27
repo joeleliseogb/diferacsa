@@ -3682,7 +3682,7 @@ function TPVContent() {
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {filteredParkedSales.length > 0 ? filteredParkedSales.map(sale => {
+                          {filteredParkedSales.length > 0 ? filteredParkedSales.map((sale, idx) => {
                             const allowed = canResumeSale(sale);
                             const isOwner = (user?.id && sale.salespersonId === user.id) || 
                                            (user?.name && sale.salespersonName?.toLowerCase() === user.name.toLowerCase());
@@ -3694,7 +3694,7 @@ function TPVContent() {
                               }
                             })() : '--:--';
                             return (
-                              <TableRow key={sale.id} className={cn(!allowed && "opacity-60 bg-muted/20")}>
+                              <TableRow key={`parked-${sale.id}-${idx}`} className={cn(!allowed && "opacity-60 bg-muted/20")}>
                                 <TableCell className="font-medium text-xs">
                                   <div className="font-semibold">{sale.customerName}</div>
                                   <div className="text-[10px] text-muted-foreground">{sale.cart?.length || 0} productos</div>
@@ -3799,8 +3799,8 @@ function TPVContent() {
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {filteredQuotes.length > 0 ? filteredQuotes.map(quote => (
-                            <TableRow key={quote.id}>
+                          {filteredQuotes.length > 0 ? filteredQuotes.map((quote, idx) => (
+                            <TableRow key={`quote-${quote.id}-${idx}`}>
                               <TableCell className="font-mono text-xs font-semibold text-primary">
                                 {quote.id}
                               </TableCell>
@@ -3876,11 +3876,11 @@ function TPVContent() {
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {filteredInvoices.length > 0 ? filteredInvoices.map(invoice => {
+                          {filteredInvoices.length > 0 ? filteredInvoices.map((invoice, idx) => {
                             const isPending = invoice.status === 'Pendiente de Pago' || (invoice.remaining > 0 && invoice.status !== 'Anulado');
                             const isCredit = (invoice.status as string) === 'A Crédito' || (invoice.notes || '').toLowerCase().includes('crédito');
                             return (
-                              <TableRow key={invoice.invoice}>
+                              <TableRow key={`inv-${invoice.invoice}-${idx}`}>
                                 <TableCell className="text-xs">
                                   <div className="font-mono font-bold text-foreground flex items-center gap-1">
                                     {invoice.invoice}
@@ -3990,8 +3990,8 @@ function TPVContent() {
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {filteredOrders.length > 0 ? filteredOrders.map(order => (
-                            <TableRow key={order.id}>
+                          {filteredOrders.length > 0 ? filteredOrders.map((order, idx) => (
+                            <TableRow key={`order-${order.id}-${idx}`}>
                               <TableCell className="font-mono text-xs font-semibold text-primary">
                                 {order.id}
                               </TableCell>

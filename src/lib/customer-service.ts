@@ -98,7 +98,11 @@ export async function getCustomers(searchTerm?: string): Promise<Customer[]> {
       if (data.items && data.items.length > 0) {
         await ensureDataIsSeeded();
         return data.items.map((apiCust: Customer) => {
-          const mem = memoryCustomers.find(m => m.id === apiCust.id || m.nit === apiCust.nit || m.name === apiCust.name);
+          const mem = memoryCustomers.find(m => 
+            m.id === apiCust.id || 
+            (m.nit && m.nit !== 'CF' && m.nit !== 'C/F' && m.nit === apiCust.nit) || 
+            (m.name && m.name.toLowerCase() === apiCust.name.toLowerCase())
+          );
           return {
             ...apiCust,
             orders: mem?.orders && mem.orders.length > 0 ? mem.orders : (apiCust.orders || []),
@@ -333,7 +337,7 @@ export interface OrderWithCustomer extends Order {
 export async function getAllOrders(): Promise<OrderWithCustomer[]> {
     await ensureDataIsSeeded();
     const customers = await getCustomers();
-    let allOrders: OrderWithCustomer[] = [];
+    const orderMap = new Map<string, OrderWithCustomer>();
 
     // Combinar clientes de API con memoria para que los pedidos locales y semilla estén siempre disponibles
     const customerMap = new Map<string, Customer>();
@@ -352,16 +356,19 @@ export async function getAllOrders(): Promise<OrderWithCustomer[]> {
 
     for (const customer of Array.from(customerMap.values())) {
         if (customer.orders && customer.orders.length > 0) {
-            const customerOrders = customer.orders.map(order => ({
-                ...order,
-                customerId: customer.id,
-                customerName: customer.name
-            }));
-            allOrders.push(...customerOrders);
+            for (const order of customer.orders) {
+                if (order && order.id && !orderMap.has(order.id)) {
+                    orderMap.set(order.id, {
+                        ...order,
+                        customerId: customer.id,
+                        customerName: customer.name
+                    });
+                }
+            }
         }
     }
     
-    return allOrders.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    return Array.from(orderMap.values()).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 }
 
 export async function getPendingDeliveryOrders(): Promise<OrderWithCustomer[]> {
@@ -455,36 +462,55 @@ export interface QuoteWithCustomer extends Quote {
 export async function getAllQuotes(): Promise<QuoteWithCustomer[]> {
     await ensureDataIsSeeded();
     const customers = await getCustomers();
-    let allQuotes: QuoteWithCustomer[] = [];
+    const quoteMap = new Map<string, QuoteWithCustomer>();
 
-     if (db) {
+    if (db) {
         for (const customer of customers) {
             if (customer.id === '0') continue;
             const quotesCol = collection(db, 'customers', customer.id, 'quotes');
             const quotesSnapshot = await getDocs(quotesCol);
             quotesSnapshot.forEach(doc => {
-                allQuotes.push({
-                    ...(doc.data() as Quote),
-                    customerId: customer.id,
-                    customerName: customer.name,
-                });
+                const quoteData = doc.data() as Quote;
+                if (quoteData && quoteData.id && !quoteMap.has(quoteData.id)) {
+                    quoteMap.set(quoteData.id, {
+                        ...quoteData,
+                        customerId: customer.id,
+                        customerName: customer.name,
+                    });
+                }
             });
         }
     } else {
-        for (const customer of customers) {
-            if (customer.id === '0') continue;
-            if (customer.quotes) {
-                const customerQuotes = customer.quotes.map(quote => ({
-                    ...quote,
-                    customerId: customer.id,
-                    customerName: customer.name
-                }));
-                allQuotes.push(...customerQuotes);
+        const customerMap = new Map<string, Customer>();
+        memoryCustomers.forEach(c => {
+            if (c.id !== '0') customerMap.set(c.id, c);
+        });
+        customers.forEach(c => {
+            if (c.id !== '0') {
+                const mem = customerMap.get(c.id);
+                customerMap.set(c.id, {
+                    ...c,
+                    quotes: (mem?.quotes && mem.quotes.length > 0) ? mem.quotes : (c.quotes || []),
+                });
+            }
+        });
+
+        for (const customer of Array.from(customerMap.values())) {
+            if (customer.quotes && Array.isArray(customer.quotes)) {
+                for (const quote of customer.quotes) {
+                    if (quote && quote.id && !quoteMap.has(quote.id)) {
+                        quoteMap.set(quote.id, {
+                            ...quote,
+                            customerId: customer.id,
+                            customerName: customer.name
+                        });
+                    }
+                }
             }
         }
     }
     
-    return allQuotes.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    return Array.from(quoteMap.values()).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 }
 
 export async function getQuote(quoteId: string): Promise<{ quote: Quote, customer: Customer } | null> {
