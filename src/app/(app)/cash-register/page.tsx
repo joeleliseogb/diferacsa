@@ -31,10 +31,16 @@ import jsPDF from 'jspdf';
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/context/auth-context";
+import { usePermissions } from "@/hooks/use-permissions";
 
 export default function PaginaCajero() {
     const { toast } = useToast();
     const { user } = useAuth();
+    const { hasPermission } = usePermissions();
+    const canCollectInvoices = hasPermission('cobrar-facturas-pendientes');
+    const canPayCustomerDebt = hasPermission('abonar-cuenta-cliente');
+    const canCertifyInvoices = hasPermission('certificar-facturas');
+    const canCloseRegister = hasPermission('cierre-caja');
     const [sucursales, setSucursales] = useState<Branch[]>([]);
     const [terminales, setTerminales] = useState<PosTerminal[]>([]);
     const [sucursalSeleccionada, setSucursalSeleccionada] = useState<string>("");
@@ -1107,13 +1113,13 @@ export default function PaginaCajero() {
                                 Abrir Caja
                             </Button>
                          )}
-                         {modoEstrictoCaja && cajaAbiertaHoy && (
+                         {canCloseRegister && modoEstrictoCaja && cajaAbiertaHoy && (
                             <Button variant="outline" onClick={manejarClickCierreCaja}>
                                 <Printer className="mr-2 h-4 w-4" />
                                 Cierre de Caja
                             </Button>
                          )}
-                         {!modoEstrictoCaja && (
+                         {canCloseRegister && !modoEstrictoCaja && (
                             <Button variant="outline" onClick={manejarClickCierreCaja}>
                                 <Printer className="mr-2 h-4 w-4" />
                                 Cierre de Caja
@@ -1224,7 +1230,16 @@ export default function PaginaCajero() {
                                                 <CardTitle>Facturas Pendientes de Cobro</CardTitle>
                                                 <CardDescription>Facturas de todas las sucursales con saldo pendiente.</CardDescription>
                                             </div>
-                                            <Button onClick={() => setDialogoAbonoAbierto(true)} disabled={!puedeOperarCaja}>
+                                            <Button 
+                                                onClick={() => {
+                                                    if (!canPayCustomerDebt) {
+                                                        toast({ title: "Sin Permiso", description: "No cuentas con el permiso para abonar a cuentas de clientes.", variant: "destructive" });
+                                                        return;
+                                                    }
+                                                    setDialogoAbonoAbierto(true);
+                                                }} 
+                                                disabled={!puedeOperarCaja || !canPayCustomerDebt}
+                                            >
                                                 <HandCoins className="mr-2 h-4 w-4" />
                                                 Abonar a Cuenta de Cliente
                                             </Button>
@@ -1293,7 +1308,18 @@ export default function PaginaCajero() {
                                                                     </TableCell>
                                                                     <TableCell className="text-right font-bold text-foreground">Q{venta.remaining.toFixed(2)}</TableCell>
                                                                     <TableCell className="text-right">
-                                                                        <Button variant="outline" size="sm" onClick={() => puedeOperarCaja ? manejarAbrirDialogoPago(venta) : mostrarToastCajaCerrada()}>
+                                                                        <Button 
+                                                                            variant="outline" 
+                                                                            size="sm" 
+                                                                            onClick={() => {
+                                                                                if (!canCollectInvoices) {
+                                                                                    toast({ title: "Sin Permiso", description: "No cuentas con el permiso para cobrar facturas pendientes.", variant: "destructive" });
+                                                                                    return;
+                                                                                }
+                                                                                puedeOperarCaja ? manejarAbrirDialogoPago(venta) : mostrarToastCajaCerrada();
+                                                                            }}
+                                                                            disabled={!puedeOperarCaja || !canCollectInvoices}
+                                                                        >
                                                                             <Banknote className="mr-2 h-4 w-4"/> Registrar Pago
                                                                         </Button>
                                                                     </TableCell>

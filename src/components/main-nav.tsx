@@ -47,28 +47,9 @@ import {
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { cn } from "@/lib/utils"
 import type { Permission } from "@/lib/auth-service"
-import { getPermissionsForRole } from "@/lib/servicios"
 import { UserRole } from "@/lib/user-service"
 import { useAuth } from "@/context/auth-context"
-
-const usePermissions = (role: UserRole) => {
-  const [permissions, setPermissions] = useState<Permission[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    async function fetchPermissions() {
-      const userPermissions = await getPermissionsForRole(role);
-      setPermissions(userPermissions);
-      setLoading(false);
-    }
-    fetchPermissions();
-  }, [role]);
-
-  const hasPermission = (permission: Permission) => permissions.includes(permission);
-  const hasAnyPermission = (perms: Permission[]) => perms.some(p => permissions.includes(p));
-
-  return { permissions, hasPermission, hasAnyPermission, loading };
-}
+import { usePermissions } from "@/hooks/use-permissions"
 
 /**
  * Componente de navegación principal que se muestra en la barra lateral con estilo moderno inspirado en theme.jpeg.
@@ -76,8 +57,7 @@ const usePermissions = (role: UserRole) => {
 export function MainNav() {
   const pathname = usePathname();
   const { user } = useAuth();
-  const currentUserRole: UserRole = user?.role || 'Admin';
-  const { hasPermission, hasAnyPermission, loading } = usePermissions(currentUserRole);
+  const { hasPermission, hasAnyPermission, loading } = usePermissions();
   const { state, isMobile } = useSidebar();
   const isCollapsed = !isMobile && state === "collapsed";
 

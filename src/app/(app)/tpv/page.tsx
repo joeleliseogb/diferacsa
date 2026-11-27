@@ -65,6 +65,7 @@ import { PrintableReservationReceipt, type ReservationReceiptData } from "@/comp
 import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
 import { useAuth } from '@/context/auth-context';
+import { usePermissions } from '@/hooks/use-permissions';
 import { predictiveCatalog, type PredictiveSubstituteResult } from '@/lib/vector-store';
 
 
@@ -205,6 +206,13 @@ function TPVContent() {
   const [stockModalOnlyAvailable, setStockModalOnlyAvailable] = useState(false);
   const [sellerViewMode, setSellerViewMode] = useState(false);
   const { user } = useAuth();
+  const { hasPermission } = usePermissions();
+  const canCreateReservation = hasPermission('crear-apartados-encargos');
+  const canAdjustStockTpv = hasPermission('ajustar-stock-tpv');
+  const canTransferStockTpv = hasPermission('solicitar-traslado-tpv');
+  const canDirectCheckout = hasPermission('cobro-directo-tpv');
+  const canChangeTierPerItem = hasPermission('cambiar-tarifa-individual-tpv');
+  const canAuthorizeNegativeStock = hasPermission('autorizar-venta-sin-stock');
   const userRole = user?.role || 'Admin';
   const hasPurchasingRole = 
     userRole === 'Admin' ||
@@ -838,10 +846,11 @@ function TPVContent() {
     const isManagerUser = role.includes('gerente') || role.includes('encargado') || role.includes('jefe');
 
     const authConfig = settings?.stockSettings?.negativeStockAuthorizationRole ?? 'manager_and_admin';
+    if (canAuthorizeNegativeStock) return true;
     if (authConfig === 'admin_only') return isAdminUser;
     if (authConfig === 'manager_and_admin') return isAdminUser || isManagerUser;
     return false;
-  }, [user?.role, settings?.stockSettings?.negativeStockAuthorizationRole]);
+  }, [user?.role, settings?.stockSettings?.negativeStockAuthorizationRole, canAuthorizeNegativeStock]);
 
   // Si no se exige PIN y el usuario ya tiene rol de supervisor/admin, o si el PIN fue validado
   const isSupervisorAuthorized = useMemo(() => {
@@ -1887,6 +1896,10 @@ function TPVContent() {
   
   const handleOpenReservationModal = (product: Product, e: React.MouseEvent) => {
     e.stopPropagation();
+    if (!canCreateReservation) {
+        toast({ title: "Sin Permiso", description: "Tu rol no tiene permiso para crear apartados o encargos.", variant: "destructive" });
+        return;
+    }
     if(selectedCustomerId === '0') {
         toast({ title: "Seleccione un Cliente", description: "Debe seleccionar un cliente antes de crear un apartado o encargo.", variant: "destructive" });
         return;

@@ -47,6 +47,7 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { Progress } from '@/components/ui/progress';
 import { Textarea } from '@/components/ui/textarea';
 import { useAuth } from '@/context/auth-context';
+import { usePermissions } from '@/hooks/use-permissions';
 import { calculateCustomerCreditScore, type CreditScoreResult } from '@/lib/credit-scoring-service';
 import { format, isPast, parseISO } from 'date-fns';
 
@@ -76,7 +77,9 @@ export default function PaginaDetalleCliente() {
 
   // RBAC & Scoring and Credit Application State
   const { user } = useAuth();
-  const canAuthorizeCredit = user?.role === 'Admin' || user?.role === 'Gerente General' || user?.role === 'Gerente de Ventas';
+  const { hasPermission } = usePermissions();
+  const canAuthorizeCredit = hasPermission('autorizar-credito');
+  const canEvaluateBureau = hasPermission('evaluar-buro-credito');
   const [bureauScoreInput, setBureauScoreInput] = useState<number>(8);
   const [solicitedLimit, setSolicitedLimit] = useState<string>('');
   const [solicitedTerms, setSolicitedTerms] = useState<string>('30');
@@ -133,7 +136,7 @@ export default function PaginaDetalleCliente() {
   const handleApproveCredit = async () => {
     if (!cliente) return;
     if (!canAuthorizeCredit) {
-      toast({ title: "Sin Autorización", description: "Solo Administrador o Gerentes pueden autorizar líneas de crédito.", variant: "destructive" });
+      toast({ title: "Sin Autorización", description: "Tu usuario no dispone del permiso activo para autorizar créditos.", variant: "destructive" });
       return;
     }
     const limitNum = parseFloat(solicitedLimit);
@@ -1134,7 +1137,7 @@ export default function PaginaDetalleCliente() {
                       ) : (
                         <span className="text-amber-700 dark:text-amber-400 font-medium flex items-center gap-1.5">
                           <AlertTriangle className="h-4 w-4" />
-                          Modo Consulta: Solo Administrador o Gerentes pueden aprobar o modificar créditos.
+                          Modo Consulta: Tu rol no cuenta con permiso concedido para autorizar líneas de crédito.
                         </span>
                       )}
                     </div>

@@ -430,30 +430,77 @@ function sanitizeSettings(settings: Settings): Settings {
 
   // Sincronización automática de permisos por rol para nuevos módulos
   if (settings.permissionsByRole) {
+    // Garantizar que todos los roles estándar existan en la matriz
+    for (const [roleName, defaultList] of Object.entries(initialPermissions)) {
+      if (!settings.permissionsByRole[roleName as UserRole]) {
+        settings.permissionsByRole[roleName as UserRole] = [...defaultList];
+      }
+    }
+
     settings.permissionsByRole['Admin'] = [...allPermissions];
     settings.permissionsByRole['Gerente General'] = [...allPermissions];
 
+    if (settings.permissionsByRole['Gerente de Ventas']) {
+      const gvPerms = new Set(settings.permissionsByRole['Gerente de Ventas']);
+      gvPerms.add('crear-apartados-encargos');
+      gvPerms.add('autorizar-credito');
+      gvPerms.add('evaluar-buro-credito');
+      gvPerms.add('solicitar-traslado-tpv');
+      gvPerms.add('cobrar-facturas-pendientes');
+      gvPerms.add('abonar-cuenta-cliente');
+      gvPerms.add('certificar-facturas');
+      settings.permissionsByRole['Gerente de Ventas'] = Array.from(gvPerms).filter(p => (allPermissions as readonly string[]).includes(p));
+    }
+
     if (settings.permissionsByRole['Cajero']) {
       const cajeroPerms = new Set(settings.permissionsByRole['Cajero']);
+      cajeroPerms.add('acceder-caja');
       cajeroPerms.add('cobrar-facturas-pendientes');
       cajeroPerms.add('abonar-cuenta-cliente');
       cajeroPerms.add('certificar-facturas');
       cajeroPerms.add('cierre-caja');
       cajeroPerms.add('ver-clientes');
+      cajeroPerms.add('acceder-facturacion');
       cajeroPerms.add('configurar-terminal-local');
-      settings.permissionsByRole['Cajero'] = Array.from(cajeroPerms);
+      settings.permissionsByRole['Cajero'] = Array.from(cajeroPerms).filter(p => (allPermissions as readonly string[]).includes(p));
     }
+
     if (settings.permissionsByRole['Vendedor']) {
       const vendedorPerms = new Set(settings.permissionsByRole['Vendedor']);
+      vendedorPerms.add('acceder-tpv');
+      vendedorPerms.add('crear-apartados-encargos');
       vendedorPerms.add('solicitar-traslado-tpv');
       vendedorPerms.add('configurar-terminal-local');
-      settings.permissionsByRole['Vendedor'] = Array.from(vendedorPerms);
+      vendedorPerms.add('ver-clientes');
+      vendedorPerms.add('crear-clientes');
+      vendedorPerms.add('editar-clientes');
+      settings.permissionsByRole['Vendedor'] = Array.from(vendedorPerms).filter(p => (allPermissions as readonly string[]).includes(p));
     }
+
+    if (settings.permissionsByRole['Contable']) {
+      const contablePerms = new Set(settings.permissionsByRole['Contable']);
+      contablePerms.add('acceder-caja');
+      contablePerms.add('cobrar-facturas-pendientes');
+      contablePerms.add('abonar-cuenta-cliente');
+      contablePerms.add('certificar-facturas');
+      contablePerms.add('cierre-caja');
+      contablePerms.add('acceder-facturacion');
+      contablePerms.add('anular-facturas');
+      settings.permissionsByRole['Contable'] = Array.from(contablePerms).filter(p => (allPermissions as readonly string[]).includes(p));
+    }
+
     if (settings.permissionsByRole['Rutero']) {
       const ruteroPerms = new Set(settings.permissionsByRole['Rutero']);
+      ruteroPerms.add('ver-entregas');
+      ruteroPerms.add('editar-entregas');
       ruteroPerms.add('emitir-manifiesto-despacho');
       ruteroPerms.add('configurar-terminal-local');
-      settings.permissionsByRole['Rutero'] = Array.from(ruteroPerms);
+      settings.permissionsByRole['Rutero'] = Array.from(ruteroPerms).filter(p => (allPermissions as readonly string[]).includes(p));
+    }
+
+    // Filtrar permisos válidos para los demás roles
+    for (const [roleName, pList] of Object.entries(settings.permissionsByRole)) {
+      settings.permissionsByRole[roleName as UserRole] = pList.filter(p => (allPermissions as readonly string[]).includes(p));
     }
   } else {
     settings.permissionsByRole = JSON.parse(JSON.stringify(initialPermissions));

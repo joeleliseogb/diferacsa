@@ -20,6 +20,7 @@ import type { PaymentMethod } from "@/lib/servicios";
 import { format, isPast, parseISO, endOfYear } from "date-fns";
 import { certifyInvoice, cancelInvoice, getProducts, adjustStockForReturn, generateNewInvoiceId, addPurchaseToHistory, generateNewDiscountVoucherId, addDiscountVoucherToCustomer, getSettings, addCashRegisterMovement } from "@/lib/servicios";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
+import { usePermissions } from "@/hooks/use-permissions";
 
 
 type SortableKeys = 'invoice' | 'date' | 'status' | 'dueDate';
@@ -64,6 +65,8 @@ export default function PaginaFacturacion() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [reembolsoMetodo, setReembolsoMetodo] = useState<'vale' | 'efectivo'>('vale');
   const [supervisorPinInput, setSupervisorPinInput] = useState('');
+  const { hasPermission } = usePermissions();
+  const canVoidInvoices = hasPermission('anular-facturas');
 
 
   async function cargarFacturas() {
@@ -205,6 +208,14 @@ export default function PaginaFacturacion() {
   };
   
   const handleCancelInvoice = async (invoice: InvoiceWithCustomerAndBalance) => {
+    if (!canVoidInvoices) {
+      toast({
+        title: "Sin Permiso",
+        description: "Tu rol de usuario no tiene permiso concedido para anular facturas fiscales.",
+        variant: "destructive"
+      });
+      return;
+    }
     await cancelInvoice(invoice);
     toast({
         title: "Factura Anulada",
@@ -508,7 +519,7 @@ export default function PaginaFacturacion() {
                              Registrar Pago
                            </Button>
                         ) : null}
-                         {dte.status !== 'Anulado' && (
+                         {dte.status !== 'Anulado' && canVoidInvoices && (
                            <AlertDialog>
                               <AlertDialogTrigger asChild>
                                   <Button variant="ghost" size="icon">
