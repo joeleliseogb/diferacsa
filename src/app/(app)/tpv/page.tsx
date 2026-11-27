@@ -11,7 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Calculator, Users, Trash2, Save, PackagePlus, FilePlus, UserPlus, Wallet, Pencil, Check, ChevronsUpDown, History, Printer, HardHat, Info, Image as ImageIcon, LayoutGrid, List, FolderClock, Tag, CreditCard, Home, MapPin, Truck, Banknote, Building, Warehouse, HelpCircle, Terminal, ClipboardCheck, Loader2, ShoppingCart, Package, Flame, Copy, Store, Boxes, Search, Filter, FileText, Barcode, ShieldCheck, Hash, Bookmark, Clock, Lock, ShieldAlert, ArrowRight, Shuffle, Eye, EyeOff, Scale, Cloud, Sparkles, Zap, MoreVertical, ChevronDown, AlertTriangle, KeyRound, CheckCircle2, ArrowRightLeft, Unlock, Receipt, RotateCcw, ArrowDownToLine, RefreshCw, FileSpreadsheet, Monitor, AlertOctagon, Laptop } from "lucide-react";
+import { Calculator, Users, Trash2, Save, PackagePlus, FilePlus, UserPlus, Wallet, Pencil, Check, ChevronsUpDown, History, Printer, HardHat, Info, Image as ImageIcon, LayoutGrid, List, FolderClock, Tag, CreditCard, Home, MapPin, Truck, Banknote, Building, Warehouse, HelpCircle, Terminal, ClipboardCheck, Loader2, ShoppingCart, Package, Flame, Copy, Store, Boxes, Search, Filter, FileText, Barcode, ShieldCheck, Hash, Bookmark, Clock, Lock, ShieldAlert, ArrowRight, Shuffle, Eye, EyeOff, Scale, Cloud, Sparkles, Zap, MoreVertical, ChevronDown, AlertTriangle, KeyRound, CheckCircle2, ArrowRightLeft, Unlock, Receipt, RotateCcw, ArrowDownToLine, RefreshCw, FileSpreadsheet, Monitor, AlertOctagon, Laptop, ExternalLink } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import type { Customer, Order, Quote, Purchase, OrderProduct, QuoteProduct, Address, PaymentMethod, PriceTier, PurchaseProduct, ProductFamily, Tax, Reservation } from "@/lib/servicios";
@@ -2223,6 +2223,40 @@ function TPVContent() {
       title: "Pedido Cargado al Carrito",
       description: `Se cargó el pedido ${order.id} (${order.customerName}) con ${resumedCart.length} ítems.`,
     });
+  };
+
+  const handleUpdateQuoteStatus = async (quote: QuoteWithCustomer, newStatus: string) => {
+    try {
+      const { saveQuote } = await import('@/lib/servicios');
+      const updatedQuote = { ...quote, status: newStatus as any };
+      await saveQuote(quote.customerId, updatedQuote);
+      setSelectedDetailTransaction(prev => prev ? { ...prev, data: { ...prev.data, status: newStatus } } : null);
+      setQuotesList(prev => prev.map(q => q.id === quote.id ? { ...q, status: newStatus as any } : q));
+      toast({
+        title: "Estado de Presupuesto Actualizado",
+        description: `El presupuesto ${quote.id} cambió a "${newStatus}".`,
+      });
+    } catch (err) {
+      console.error("Error actualizando estado del presupuesto:", err);
+      toast({ title: "Error", description: "No se pudo actualizar el estado del presupuesto.", variant: "destructive" });
+    }
+  };
+
+  const handleUpdateOrderStatus = async (order: OrderWithCustomer, newStatus: string) => {
+    try {
+      const { saveOrder } = await import('@/lib/servicios');
+      const updatedOrder = { ...order, status: newStatus as any };
+      await saveOrder(order.customerId, updatedOrder);
+      setSelectedDetailTransaction(prev => prev ? { ...prev, data: { ...prev.data, status: newStatus } } : null);
+      setOrdersList(prev => prev.map(o => o.id === order.id ? { ...o, status: newStatus as any } : o));
+      toast({
+        title: "Estado de Pedido Actualizado",
+        description: `El pedido ${order.id} cambió a "${newStatus}".`,
+      });
+    } catch (err) {
+      console.error("Error actualizando estado del pedido:", err);
+      toast({ title: "Error", description: "No se pudo actualizar el estado del pedido.", variant: "destructive" });
+    }
   };
 
   const handleDeleteParkedSale = async (saleId: string, e: React.MouseEvent) => {
@@ -5790,9 +5824,51 @@ function TPVContent() {
                        'Venta Aparcada'}
                     </span>
                   </DialogTitle>
-                  <Badge variant="outline" className="text-xs font-mono">
-                    {selectedDetailTransaction.data.status || 'Registrado'}
-                  </Badge>
+                  {selectedDetailTransaction.type === 'quote' ? (
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] text-muted-foreground font-medium">Estado:</span>
+                      <Select 
+                        value={selectedDetailTransaction.data.status || 'Borrador'} 
+                        onValueChange={(val) => handleUpdateQuoteStatus(selectedDetailTransaction.data, val)}
+                      >
+                        <SelectTrigger className="h-7 text-xs w-32 border-sky-300 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/40 font-semibold text-sky-700 dark:text-sky-300">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="Borrador">Borrador</SelectItem>
+                          <SelectItem value="Enviado">Enviado</SelectItem>
+                          <SelectItem value="Aceptado">Aceptado</SelectItem>
+                          <SelectItem value="Rechazado">Rechazado</SelectItem>
+                          <SelectItem value="Convertido">Convertido</SelectItem>
+                          <SelectItem value="Vencido">Vencido</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  ) : selectedDetailTransaction.type === 'order' ? (
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] text-muted-foreground font-medium">Estado:</span>
+                      <Select 
+                        value={selectedDetailTransaction.data.status || 'En Preparación'} 
+                        onValueChange={(val) => handleUpdateOrderStatus(selectedDetailTransaction.data, val)}
+                      >
+                        <SelectTrigger className="h-7 text-xs w-40 border-purple-300 dark:border-purple-800 bg-purple-50 dark:bg-purple-950/40 font-semibold text-purple-700 dark:text-purple-300">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="En Preparación">En Preparación</SelectItem>
+                          <SelectItem value="Listo para Entrega">Listo para Entrega</SelectItem>
+                          <SelectItem value="En Tránsito">En Tránsito</SelectItem>
+                          <SelectItem value="Entregado">Entregado</SelectItem>
+                          <SelectItem value="Facturado">Facturado</SelectItem>
+                          <SelectItem value="Cancelado">Cancelado</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  ) : (
+                    <Badge variant="outline" className="text-xs font-mono">
+                      {selectedDetailTransaction.data.status || 'Registrado'}
+                    </Badge>
+                  )}
                 </div>
                 <DialogDescription className="text-xs pt-1">
                   Cliente: <strong className="text-foreground">{selectedDetailTransaction.data.customerName}</strong>
@@ -5872,23 +5948,64 @@ function TPVContent() {
               </div>
 
               <DialogFooter className="flex flex-col sm:flex-row items-center justify-between gap-2 border-t pt-3">
-                <Button variant="ghost" size="sm" onClick={() => setSelectedDetailTransaction(null)}>
-                  Cerrar
-                </Button>
-                <div className="flex items-center gap-2">
-                  {selectedDetailTransaction.type === 'invoice' && (
-                    <Button 
-                      variant="outline" 
-                      size="sm" 
-                      className="gap-1.5 text-xs"
-                      onClick={() => {
-                        handleReprintInvoice(selectedDetailTransaction.data);
-                        setSelectedDetailTransaction(null);
-                      }}
-                    >
-                      <Printer className="h-3.5 w-3.5" />
-                      Reimprimir Comprobante
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Button variant="ghost" size="sm" onClick={() => setSelectedDetailTransaction(null)}>
+                    Cerrar
+                  </Button>
+                  {selectedDetailTransaction.type === 'quote' && (
+                    <Button variant="outline" size="sm" asChild className="gap-1 text-xs">
+                      <Link href={`/quotes/${selectedDetailTransaction.data.id}/edit`}>
+                        <ExternalLink className="h-3 w-3" />
+                        Abrir en Presupuestos
+                      </Link>
                     </Button>
+                  )}
+                  {selectedDetailTransaction.type === 'order' && (
+                    <Button variant="outline" size="sm" asChild className="gap-1 text-xs">
+                      <Link href={`/orders/${selectedDetailTransaction.data.id}/edit`}>
+                        <ExternalLink className="h-3 w-3" />
+                        Abrir en Pedidos
+                      </Link>
+                    </Button>
+                  )}
+                  {selectedDetailTransaction.type === 'invoice' && (
+                    <Button variant="outline" size="sm" asChild className="gap-1 text-xs">
+                      <Link href="/invoicing">
+                        <ExternalLink className="h-3 w-3" />
+                        Abrir en Facturación
+                      </Link>
+                    </Button>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  {selectedDetailTransaction.type === 'invoice' && (
+                    <>
+                      {(selectedDetailTransaction.data.remaining || 0) > 0 && (
+                        <Button 
+                          size="sm" 
+                          variant="outline" 
+                          asChild
+                          className="gap-1 text-xs border-amber-500/50 text-amber-700 bg-amber-50/50 hover:bg-amber-100 dark:bg-amber-950/30 dark:text-amber-300"
+                        >
+                          <Link href="/cash-register">
+                            <Wallet className="h-3.5 w-3.5 text-amber-600" />
+                            Cobrar en Caja
+                          </Link>
+                        </Button>
+                      )}
+                      <Button 
+                        variant="outline" 
+                        size="sm" 
+                        className="gap-1.5 text-xs"
+                        onClick={() => {
+                          handleReprintInvoice(selectedDetailTransaction.data);
+                          setSelectedDetailTransaction(null);
+                        }}
+                      >
+                        <Printer className="h-3.5 w-3.5" />
+                        Reimprimir
+                      </Button>
+                    </>
                   )}
                   <Button 
                     size="sm" 
