@@ -35,6 +35,7 @@ export interface WorkstationSettings {
   assignedBranchId: string;
   assignedUserName: string;
   printerWidth: '58' | '80';
+  receiptFormat: 'ticket_80mm' | 'standard_pdf';
   autoOpenCashDrawer: boolean;
   autoCutPaper: boolean;
   soundBeepOnScan: boolean;
@@ -48,6 +49,7 @@ const DEFAULT_WORKSTATION_SETTINGS: WorkstationSettings = {
   assignedBranchId: '1',
   assignedUserName: '',
   printerWidth: '80',
+  receiptFormat: 'ticket_80mm',
   autoOpenCashDrawer: true,
   autoCutPaper: true,
   soundBeepOnScan: true,
@@ -267,6 +269,25 @@ export default function WorkstationTerminalSettingsPage() {
                   <SelectItem value="58">Formato Compacto 58mm</SelectItem>
                 </SelectContent>
               </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold">Formato Predeterminado de Recibo de Caja</Label>
+              <Select
+                value={settings.receiptFormat || 'ticket_80mm'}
+                onValueChange={(val: 'ticket_80mm' | 'standard_pdf') => setSettings({ ...settings, receiptFormat: val })}
+              >
+                <SelectTrigger className="h-9 text-sm">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ticket_80mm">Ticket Térmico (80mm - Rollo POS)</SelectItem>
+                  <SelectItem value="standard_pdf">Comprobante Estándar (Carta / A4)</SelectItem>
+                </SelectContent>
+              </Select>
+              <p className="text-[11px] text-muted-foreground">
+                Define el formato por defecto al emitir recibos de cobro desde este puesto.
+              </p>
             </div>
 
             <div className="flex items-center justify-between py-1">

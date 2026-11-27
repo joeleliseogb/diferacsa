@@ -9,7 +9,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { PlusCircle, Pencil, Trash2, UploadCloud, ImageIcon, User, Share2, Workflow, Banknote, ShieldCheck, Sparkles, Tag, Lock, Boxes, Truck, AlertTriangle } from "lucide-react";
+import { PlusCircle, Pencil, Trash2, UploadCloud, ImageIcon, User, Share2, Workflow, Banknote, ShieldCheck, Sparkles, Tag, Lock, Boxes, Truck, AlertTriangle, Eye, Printer } from "lucide-react";
+import { PrintablePaymentReceipt } from "@/components/printable-payment-receipt";
 import { useAuth } from '@/context/auth-context';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -59,6 +60,7 @@ export default function SettingsPage() {
   const [isFamilyDialogOpen, setIsFamilyDialogOpen] = useState(false);
   const [editingDriver, setEditingDriver] = useState<Driver | null>(null);
   const [isDriverDialogOpen, setIsDriverDialogOpen] = useState(false);
+  const [isPreviewReceiptSampleOpen, setIsPreviewReceiptSampleOpen] = useState(false);
   
   const companyLogoInputRef = useRef<HTMLInputElement>(null);
   const branchLogoInputRef = useRef<HTMLInputElement>(null);
@@ -720,10 +722,22 @@ export default function SettingsPage() {
                     />
                   </div>
 
-                  <div className="p-2.5 rounded-lg border bg-muted/20 space-y-1.5">
-                    <Label className="text-xs font-medium">
-                      Formato de Impresión del Recibo de Cobro
-                    </Label>
+                  <div className="p-3 rounded-lg border bg-muted/20 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-xs font-semibold">
+                        Formato de Impresión del Recibo de Cobro (Caja Central)
+                      </Label>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-6 text-xs text-primary px-2 gap-1 font-medium hover:bg-primary/10"
+                        onClick={() => setIsPreviewReceiptSampleOpen(true)}
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                        Ver Muestra
+                      </Button>
+                    </div>
                     <Select
                       value={settings.posSettings.receiptPrinterFormat || 'ticket_80mm'}
                       disabled={!isAdmin}
@@ -734,14 +748,19 @@ export default function SettingsPage() {
                         })
                       }
                     >
-                      <SelectTrigger className="h-8 text-xs">
+                      <SelectTrigger className="h-9 text-xs">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="ticket_80mm">Ticket Térmico (80mm)</SelectItem>
-                        <SelectItem value="standard_pdf">Comprobante de Caja Estándar (Carta / A4)</SelectItem>
+                        <SelectItem value="ticket_80mm">Ticket Térmico (80mm - Rollo POS Continuo)</SelectItem>
+                        <SelectItem value="standard_pdf">Comprobante Estándar (Carta / A4 con Firmas)</SelectItem>
                       </SelectContent>
                     </Select>
+                    <p className="text-[11px] text-muted-foreground">
+                      {settings.posSettings.receiptPrinterFormat === 'standard_pdf'
+                        ? 'Formato formal tamaño Carta/A4 con membrete, tabla detallada y líneas de firma para archivo contable.'
+                        : 'Ticket compacto de 80mm optimizado para impresoras térmicas de punto de venta (rollo continuo POS).'}
+                    </p>
                   </div>
                 </div>
               </div>
@@ -1838,6 +1857,67 @@ export default function SettingsPage() {
               <DialogFooter>
                   <Button type="button" variant="secondary" onClick={() => setIsDriverDialogOpen(false)}>Cancelar</Button>
                   <Button type="button" onClick={handleSaveDriver}>Guardar</Button>
+              </DialogFooter>
+          </DialogContent>
+      </Dialog>
+
+      {/* Diálogo de Muestra de Recibo de Caja */}
+      <Dialog open={isPreviewReceiptSampleOpen} onOpenChange={setIsPreviewReceiptSampleOpen}>
+          <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+              <DialogHeader>
+                  <DialogTitle className="flex items-center gap-2">
+                      <Printer className="h-5 w-5 text-primary" />
+                      Muestra del Formato de Recibo de Cobro
+                  </DialogTitle>
+                  <DialogDescription>
+                      Previsualización en tiempo real del recibo según el formato seleccionado en la configuración.
+                  </DialogDescription>
+              </DialogHeader>
+
+              <div className="flex justify-center p-4 bg-muted/40 rounded-xl border overflow-auto my-2">
+                  <PrintablePaymentReceipt
+                      type="customerPayment"
+                      payment={{
+                          amount: 1250.0,
+                          method: "Efectivo",
+                          date: new Date().toISOString(),
+                          documentNumber: "REC-SAMPLE-01",
+                      }}
+                      entity={{
+                          id: "cli-1",
+                          name: "Constructora GIGA, S.A.",
+                          nit: "5489119-1",
+                          address: "Tacaná, San Marcos",
+                          phone: "77703362",
+                      } as any}
+                      companyInfo={settings?.companyInfo || {
+                          name: "Diferacsa - Ferretería González",
+                          nit: "5489119-1",
+                          address: "Tacaná, San Marcos",
+                          phone: "77703362",
+                          logoUrl: "",
+                      }}
+                      branchInfo={settings?.branches?.[0]}
+                      appliedTo={[
+                          { id: "FACA-1251", amount: 1250.0 },
+                      ]}
+                      balance={{
+                          previous: 1250.0,
+                          new: 0.0,
+                      }}
+                      format={settings?.posSettings?.receiptPrinterFormat || 'ticket_80mm'}
+                      cashierName={user?.name || "Cajero Principal"}
+                      terminalName="Terminal 1"
+                  />
+              </div>
+
+              <DialogFooter className="flex justify-between sm:justify-between w-full">
+                  <div className="text-xs text-muted-foreground flex items-center gap-1.5">
+                      Formato activo: <span className="font-semibold text-foreground">{settings?.posSettings?.receiptPrinterFormat === 'standard_pdf' ? 'Comprobante Estándar (Carta / A4)' : 'Ticket Térmico (80mm)'}</span>
+                  </div>
+                  <Button variant="secondary" onClick={() => setIsPreviewReceiptSampleOpen(false)}>
+                      Cerrar
+                  </Button>
               </DialogFooter>
           </DialogContent>
       </Dialog>

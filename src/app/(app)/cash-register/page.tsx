@@ -30,9 +30,11 @@ import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/context/auth-context";
 
 export default function PaginaCajero() {
     const { toast } = useToast();
+    const { user } = useAuth();
     const [sucursales, setSucursales] = useState<Branch[]>([]);
     const [terminales, setTerminales] = useState<PosTerminal[]>([]);
     const [sucursalSeleccionada, setSucursalSeleccionada] = useState<string>("");
@@ -122,6 +124,7 @@ export default function PaginaCajero() {
     const printableReceiptRef = useRef<HTMLDivElement>(null);
     const [receiptData, setReceiptData] = useState<ReceiptData | null>(null);
     const [isReceiptPreviewOpen, setIsReceiptPreviewOpen] = useState(false);
+    const [activeReceiptFormat, setActiveReceiptFormat] = useState<'ticket_80mm' | 'standard_pdf'>('ticket_80mm');
 
     // Certificación de ventas FEL
     const [terminoBusquedaCertificar, setTerminoBusquedaCertificar] = useState('');
@@ -174,6 +177,9 @@ export default function PaginaCajero() {
         setInfoEmpresa(empresaData);
         setTerminales(terminalesData);
         setSettings(settingsData);
+        if (settingsData?.posSettings?.receiptPrinterFormat) {
+            setActiveReceiptFormat(settingsData.posSettings.receiptPrinterFormat);
+        }
         setCustomers(customersData);
         setSuppliers(suppliersData);
         setReservations(reservationsData);
@@ -469,16 +475,22 @@ export default function PaginaCajero() {
         setDialogoPagoAbierto(true);
       }
     
-    const imprimirReciboActual = () => {
+    const imprimirReciboActual = (forcedFormat?: 'ticket_80mm' | 'standard_pdf') => {
+        const formatToUse = forcedFormat || activeReceiptFormat || settings?.posSettings?.receiptPrinterFormat || 'ticket_80mm';
+        const isTicket80 = formatToUse === 'ticket_80mm';
+
         setTimeout(() => {
             const input = printableReceiptRef.current;
             if (input) {
-                html2canvas(input, { scale: 2 }).then((canvas) => {
+                html2canvas(input, { scale: 2, useCORS: true }).then((canvas) => {
                     const imgData = canvas.toDataURL('image/png');
-                    const pdfWidth = 210; // A4 width in mm
                     const canvasWidth = canvas.width;
                     const canvasHeight = canvas.height;
                     const ratio = canvasWidth / canvasHeight;
+
+                    // Para formato ticket 80mm: ancho 80mm y alto proporcional exacto
+                    // Para formato estándar carta: ancho 210mm (A4) y alto proporcional
+                    const pdfWidth = isTicket80 ? 80 : 210;
                     const pdfHeight = pdfWidth / ratio;
                     
                     const pdf = new jsPDF('p', 'mm', [pdfWidth, pdfHeight]);
@@ -487,7 +499,7 @@ export default function PaginaCajero() {
                     window.open(pdf.output('bloburl'), '_blank');
                 });
             }
-        }, 100);
+        }, 150);
     };
 
     const manejarCertificarFactura = async (venta: InvoiceWithCustomerAndBalance) => {
@@ -2502,9 +2514,36 @@ export default function PaginaCajero() {
                             Comprobante de Caja Emitido
                         </DialogTitle>
                         <DialogDescription className="text-xs">
-                            Recibo oficial de cobro registrado en caja central.
+                            Recibo oficial de cobro registrado en caja central. Formato configurable (Ticket 80mm / Carta).
                         </DialogDescription>
                     </DialogHeader>
+
+                    {/* Selector de Formato de Impresión */}
+                    <div className="flex items-center justify-between p-2.5 rounded-lg bg-muted/40 border text-xs mt-1">
+                        <span className="font-semibold text-muted-foreground flex items-center gap-1.5">
+                            <Printer className="h-3.5 w-3.5 text-primary" /> Formato:
+                        </span>
+                        <div className="flex items-center gap-1">
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant={activeReceiptFormat === 'ticket_80mm' ? 'default' : 'outline'}
+                                className="h-7 text-xs px-2.5 font-medium"
+                                onClick={() => setActiveReceiptFormat('ticket_80mm')}
+                            >
+                                Ticket 80mm
+                            </Button>
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant={activeReceiptFormat === 'standard_pdf' ? 'default' : 'outline'}
+                                className="h-7 text-xs px-2.5 font-medium"
+                                onClick={() => setActiveReceiptFormat('standard_pdf')}
+                            >
+                                Carta / A4
+                            </Button>
+                        </div>
+                    </div>
 
                     {receiptData && (
                         <div className="space-y-4 py-3 text-sm">
@@ -2579,11 +2618,11 @@ export default function PaginaCajero() {
                             size="sm" 
                             className="gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
                             onClick={() => {
-                                imprimirReciboActual();
+                                imprimirReciboActual(activeReceiptFormat);
                             }}
                         >
                             <Printer className="h-4 w-4" />
-                            Imprimir Recibo de Caja
+                            Imprimir ({activeReceiptFormat === 'ticket_80mm' ? 'Ticket 80mm' : 'Carta'})
                         </Button>
                     </DialogFooter>
                 </DialogContent>
@@ -2600,7 +2639,14 @@ export default function PaginaCajero() {
                     )}
                 </div>
                 <div ref={printableReceiptRef}>
-                    {receiptData && <PrintablePaymentReceipt {...receiptData} />}
+                    {receiptData && (
+                        <PrintablePaymentReceipt 
+                            {...receiptData} 
+                            format={activeReceiptFormat}
+                            cashierName={user?.name || 'Cajero de Turno'}
+                            terminalName={terminales.find(t => t.id.toString() === terminalSeleccionada)?.name || `Terminal ${terminalSeleccionada}`}
+                        />
+                    )}
                 </div>
             </div>
         </>
