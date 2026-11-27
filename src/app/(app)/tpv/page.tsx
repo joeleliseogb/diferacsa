@@ -11,10 +11,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Calculator, Users, Trash2, Save, PackagePlus, FilePlus, UserPlus, Wallet, Pencil, Check, ChevronsUpDown, History, Printer, HardHat, Info, Image as ImageIcon, LayoutGrid, List, FolderClock, Tag, CreditCard, Home, MapPin, Truck, Banknote, Building, Warehouse, HelpCircle, Terminal, ClipboardCheck, Loader2, ShoppingCart, Package, Flame, Copy, Store, Boxes, Search, Filter, FileText, Barcode, ShieldCheck, Hash, Bookmark, Clock, Lock, ShieldAlert, ArrowRight, Shuffle, Eye, EyeOff, Scale, Cloud, Sparkles, Zap, MoreVertical, ChevronDown, AlertTriangle, KeyRound, CheckCircle2, ArrowRightLeft, Unlock } from "lucide-react";
+import { Calculator, Users, Trash2, Save, PackagePlus, FilePlus, UserPlus, Wallet, Pencil, Check, ChevronsUpDown, History, Printer, HardHat, Info, Image as ImageIcon, LayoutGrid, List, FolderClock, Tag, CreditCard, Home, MapPin, Truck, Banknote, Building, Warehouse, HelpCircle, Terminal, ClipboardCheck, Loader2, ShoppingCart, Package, Flame, Copy, Store, Boxes, Search, Filter, FileText, Barcode, ShieldCheck, Hash, Bookmark, Clock, Lock, ShieldAlert, ArrowRight, Shuffle, Eye, EyeOff, Scale, Cloud, Sparkles, Zap, MoreVertical, ChevronDown, AlertTriangle, KeyRound, CheckCircle2, ArrowRightLeft, Unlock, Receipt, RotateCcw, ArrowDownToLine, RefreshCw, FileSpreadsheet } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import type { Customer, Order, Quote, Purchase, OrderProduct, QuoteProduct, Address, PaymentMethod, PriceTier, PurchaseProduct, ProductFamily, Tax, Reservation } from "@/lib/servicios";
+import type { QuoteWithCustomer, InvoiceWithCustomerAndBalance, OrderWithCustomer } from "@/lib/customer-service";
 import type { Product } from "@/lib/product-data";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogClose, DialogTrigger } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
@@ -43,6 +44,9 @@ import {
   saveParkedSale, 
   deleteParkedSale, 
   type ParkedSale, 
+  getAllQuotes,
+  getAllInvoices,
+  getAllOrders,
   addCashRegisterMovement, 
   sellStock, 
   saveProduct, 
@@ -188,6 +192,17 @@ function TPVContent() {
   const [historyDialogOpen, setHistoryDialogOpen] = useState(false);
   const [priceTierDialogOpen, setPriceTierDialogOpen] = useState(false);
   const [parkedSalesDialogOpen, setParkedSalesDialogOpen] = useState(false);
+  const [quotesList, setQuotesList] = useState<QuoteWithCustomer[]>([]);
+  const [salesTraceabilityList, setSalesTraceabilityList] = useState<InvoiceWithCustomerAndBalance[]>([]);
+  const [ordersList, setOrdersList] = useState<OrderWithCustomer[]>([]);
+  const [isLoadingTransactions, setIsLoadingTransactions] = useState(false);
+  const [transactionsActiveTab, setTransactionsActiveTab] = useState<'parked' | 'quotes' | 'sales' | 'orders'>('parked');
+  const [transactionsSearch, setTransactionsSearch] = useState('');
+  const [transactionsStatusFilter, setTransactionsStatusFilter] = useState('all');
+  const [selectedDetailTransaction, setSelectedDetailTransaction] = useState<{
+    type: 'parked' | 'quote' | 'invoice' | 'order';
+    data: any;
+  } | null>(null);
   const [customerPopoverOpen, setCustomerPopoverOpen] = useState(false);
   const [customerSearch, setCustomerSearch] = useState("");
   const [totalCustomerCount, setTotalCustomerCount] = useState<number>(28773);
@@ -331,15 +346,84 @@ function TPVContent() {
   
 
 
-  async function loadParkedSales() {
-    const { getParkedSales, getPosSettings } = await import('@/lib/servicios');
-    const settingsData = await getPosSettings();
-    setPosSettings(settingsData);
+  async function loadTransactionsData() {
+    setIsLoadingTransactions(true);
+    try {
+      const { getParkedSales, getPosSettings, getAllQuotes, getAllInvoices, getAllOrders } = await import('@/lib/servicios');
+      const settingsData = await getPosSettings();
+      setPosSettings(settingsData);
 
-    const branchFilter = selectedBranchId || '1';
-    const sales = await getParkedSales({ branchId: branchFilter });
-    setParkedSales(sales);
+      const branchFilter = selectedBranchId || '1';
+      const sales = await getParkedSales({ branchId: branchFilter });
+      setParkedSales(sales);
+
+      const quotes = await getAllQuotes();
+      setQuotesList(quotes);
+
+      const invoices = await getAllInvoices();
+      setSalesTraceabilityList(invoices);
+
+      const orders = await getAllOrders();
+      setOrdersList(orders);
+    } catch (err) {
+      console.error("Error cargando transacciones y trazabilidad:", err);
+    } finally {
+      setIsLoadingTransactions(false);
+    }
   }
+
+  async function loadParkedSales() {
+    await loadTransactionsData();
+  }
+
+  useEffect(() => {
+    if (parkedSalesDialogOpen) {
+      loadTransactionsData();
+    }
+  }, [parkedSalesDialogOpen, selectedBranchId]);
+
+  const filteredParkedSales = useMemo(() => {
+    if (!transactionsSearch) return parkedSales;
+    const q = transactionsSearch.toLowerCase();
+    return parkedSales.filter(s => 
+      s.customerName.toLowerCase().includes(q) ||
+      (s.salespersonName || '').toLowerCase().includes(q) ||
+      (s.terminalName || '').toLowerCase().includes(q)
+    );
+  }, [parkedSales, transactionsSearch]);
+
+  const filteredQuotes = useMemo(() => {
+    if (!transactionsSearch) return quotesList;
+    const q = transactionsSearch.toLowerCase();
+    return quotesList.filter(quote =>
+      quote.id.toLowerCase().includes(q) ||
+      (quote.customerName || '').toLowerCase().includes(q) ||
+      (quote.status || '').toLowerCase().includes(q)
+    );
+  }, [quotesList, transactionsSearch]);
+
+  const filteredInvoices = useMemo(() => {
+    if (!transactionsSearch) return salesTraceabilityList;
+    const q = transactionsSearch.toLowerCase();
+    return salesTraceabilityList.filter(inv =>
+      inv.invoice.toLowerCase().includes(q) ||
+      (inv.customerName || '').toLowerCase().includes(q) ||
+      (inv.sellerName || '').toLowerCase().includes(q) ||
+      (inv.terminalId || '').toLowerCase().includes(q) ||
+      (inv.status || '').toLowerCase().includes(q)
+    );
+  }, [salesTraceabilityList, transactionsSearch]);
+
+  const filteredOrders = useMemo(() => {
+    if (!transactionsSearch) return ordersList;
+    const q = transactionsSearch.toLowerCase();
+    return ordersList.filter(o =>
+      o.id.toLowerCase().includes(q) ||
+      (o.customerName || '').toLowerCase().includes(q) ||
+      (o.invoiceId || '').toLowerCase().includes(q) ||
+      (o.status || '').toLowerCase().includes(q)
+    );
+  }, [ordersList, transactionsSearch]);
 
   useEffect(() => {
     async function loadInitialData() {
@@ -1924,6 +2008,163 @@ function TPVContent() {
     await loadParkedSales();
   };
 
+  const handleResumeQuote = (quote: QuoteWithCustomer) => {
+    if (cart.length > 0) {
+      const confirm = window.confirm("Tienes una venta en curso. ¿Deseas descartarla y cargar este presupuesto al carrito?");
+      if (!confirm) return;
+    }
+    const targetCust = customers.find(c => c.id === quote.customerId);
+    if (targetCust) {
+      setSelectedCustomerId(targetCust.id);
+    }
+    const defaultWhId = filteredWarehouses[0]?.id?.toString() || selectedWarehouseId || '1';
+    const resumedCart: CartItem[] = (quote.products || []).map((p: any) => {
+      const qty = typeof p.qty === 'number' ? p.qty : (typeof p.quantity === 'number' ? p.quantity : 1);
+      const price = typeof p.price === 'number' ? p.price : (parseFloat(String(p.price).replace(/[^0-9.]/g, '')) || 0);
+      const whId = p.warehouseId ? p.warehouseId.toString() : defaultWhId;
+      const whName = warehouses.find(w => w.id.toString() === whId)?.name || 'Sala de Ventas';
+      return {
+        sku: p.sku || p.id || '',
+        name: p.name || 'Producto cotizado',
+        qty: qty,
+        qtyDelivered: 0,
+        price: price,
+        warehouseId: whId,
+        warehouseName: whName,
+        taxRate: 0.12,
+        cost: p.cost || 0,
+        total: price * qty,
+      };
+    });
+    setCart(resumedCart);
+    setParkedSalesDialogOpen(false);
+    toast({
+      title: "Presupuesto Recuperado",
+      description: `Se cargó el presupuesto ${quote.id} (${quote.customerName}) con ${resumedCart.length} productos al carrito.`,
+    });
+  };
+
+  const handleResumeInvoiceToCart = (invoice: InvoiceWithCustomerAndBalance) => {
+    if (cart.length > 0) {
+      const confirm = window.confirm("Tienes una venta en curso. ¿Deseas descartarla y clonar esta factura al carrito para una nueva emisión?");
+      if (!confirm) return;
+    }
+    const targetCust = customers.find(c => c.id === invoice.customerId);
+    if (targetCust) {
+      setSelectedCustomerId(targetCust.id);
+    }
+    const defaultWhId = filteredWarehouses[0]?.id?.toString() || selectedWarehouseId || '1';
+    const resumedCart: CartItem[] = (invoice.products || []).map((p: any) => {
+      const qty = typeof p.qty === 'number' ? p.qty : 1;
+      const price = typeof p.price === 'number' ? p.price : (parseFloat(String(p.price).replace(/[^0-9.]/g, '')) || 0);
+      const whId = defaultWhId;
+      const whName = warehouses.find(w => w.id.toString() === whId)?.name || 'Sala de Ventas';
+      return {
+        sku: p.sku || '',
+        name: p.name || 'Producto',
+        qty: qty,
+        qtyDelivered: 0,
+        price: price,
+        warehouseId: whId,
+        warehouseName: whName,
+        taxRate: 0.12,
+        cost: 0,
+        total: price * qty,
+      };
+    });
+    setCart(resumedCart);
+    setParkedSalesDialogOpen(false);
+    toast({
+      title: "Venta Recuperada al Carrito",
+      description: `Se cargaron ${resumedCart.length} productos de la factura ${invoice.invoice} para nueva venta.`,
+    });
+  };
+
+  const handleReprintInvoice = (invoice: InvoiceWithCustomerAndBalance) => {
+    const currentBranch = branches.find(b => b.id.toString() === selectedBranchId) || branches[0];
+    const customer = customers.find(c => c.id === invoice.customerId) || {
+      id: invoice.customerId || '0',
+      name: invoice.customerName || 'Cliente General',
+      nit: 'C/F',
+      address: 'Ciudad',
+      phone: '',
+      type: 'Individual' as const,
+      email: '',
+      contactPerson: '',
+      balance: 0,
+      creditLimit: 0,
+      creditTerms: '0',
+      notes: '',
+      priceTierId: 1,
+    };
+    const invProducts: OrderProduct[] = (invoice.products || []).map((p: any) => ({
+      sku: p.sku || '',
+      name: p.name || 'Producto',
+      qty: typeof p.qty === 'number' ? p.qty : 1,
+      qtyDelivered: typeof p.qtyDelivered === 'number' ? p.qtyDelivered : (typeof p.qty === 'number' ? p.qty : 1),
+      price: typeof p.price === 'number' ? p.price : (parseFloat(String(p.price).replace(/[^0-9.]/g, '')) || 0),
+      warehouseId: 1,
+    }));
+    const totalNum = typeof invoice.total === 'number' 
+      ? invoice.total 
+      : (parseFloat(String(invoice.total).replace(/[^0-9.]/g, '')) || 0);
+
+    setReceiptData({
+      cart: invProducts,
+      total: totalNum,
+      customer: customer as any,
+      companyInfo: companyInfo!,
+      branchInfo: currentBranch,
+      invoiceId: invoice.invoice,
+      paymentMethod: invoice.status === 'Pagado' ? 'Efectivo' : invoice.status === 'Pendiente de Pago' ? 'Pendiente' : 'Crédito',
+    });
+
+    setTimeout(() => triggerPrint('sale'), 150);
+    toast({
+      title: "Reimprimiendo Comprobante",
+      description: `Generando ticket para la factura ${invoice.invoice}...`,
+    });
+  };
+
+  const handleResumeOrderToCart = (order: OrderWithCustomer) => {
+    if (cart.length > 0) {
+      const confirm = window.confirm("Tienes una venta en curso. ¿Deseas descartarla y cargar este pedido al carrito?");
+      if (!confirm) return;
+    }
+    const targetCust = customers.find(c => c.id === order.customerId);
+    if (targetCust) {
+      setSelectedCustomerId(targetCust.id);
+    }
+    const defaultWhId = filteredWarehouses[0]?.id?.toString() || selectedWarehouseId || '1';
+    const resumedCart: CartItem[] = (order.products || []).map((p: any) => ({
+      sku: p.sku || '',
+      name: p.name || 'Producto',
+      qty: p.qty || 1,
+      qtyDelivered: p.qtyDelivered || 0,
+      price: typeof p.price === 'number' ? p.price : (parseFloat(String(p.price).replace(/[^0-9.]/g, '')) || 0),
+      warehouseId: p.warehouseId ? p.warehouseId.toString() : defaultWhId,
+      warehouseName: warehouses.find(w => w.id.toString() === (p.warehouseId ? p.warehouseId.toString() : defaultWhId))?.name || 'Sala de Ventas',
+      taxRate: 0.12,
+      cost: 0,
+      total: (typeof p.price === 'number' ? p.price : 0) * (p.qty || 1),
+    }));
+    setCart(resumedCart);
+    setParkedSalesDialogOpen(false);
+    toast({
+      title: "Pedido Cargado al Carrito",
+      description: `Se cargó el pedido ${order.id} (${order.customerName}) con ${resumedCart.length} ítems.`,
+    });
+  };
+
+  const handleDeleteParkedSale = async (saleId: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    const confirm = window.confirm("¿Estás seguro de que deseas eliminar esta venta aparcada?");
+    if (!confirm) return;
+    await deleteParkedSale(saleId);
+    toast({ title: "Venta Aparcada Eliminada", description: "La venta ha sido removida." });
+    await loadTransactionsData();
+  };
+
   const handleShowProductDetail = (product: Product, e: React.MouseEvent) => {
     e.stopPropagation(); // Evita que se añada al carrito
     setSelectedProductForDetail(product);
@@ -3200,7 +3441,7 @@ function TPVContent() {
           );
         })()}
 
-        {/* Ventas Aparcadas Colapsado */}
+        {/* Ventas Aparcadas, Presupuestos y Trazabilidad */}
         <Dialog open={parkedSalesDialogOpen} onOpenChange={setParkedSalesDialogOpen}>
           <Tooltip>
             <TooltipTrigger asChild>
@@ -3208,146 +3449,513 @@ function TPVContent() {
                 <Button
                   variant="outline"
                   size="sm"
-                  className="h-8 px-2 rounded-xl border border-border/70 bg-card hover:bg-muted/60 text-foreground shadow-none transition-all duration-200 flex items-center gap-1.5 group cursor-pointer"
+                  className="h-8 px-2.5 rounded-xl border border-border/70 bg-card hover:bg-muted/60 text-foreground shadow-none transition-all duration-200 flex items-center gap-1.5 group cursor-pointer"
                 >
-                  <FolderClock className="h-3.5 w-3.5 shrink-0 text-muted-foreground group-hover:text-foreground" />
+                  <FolderClock className="h-3.5 w-3.5 shrink-0 text-amber-500" />
                   {parkedSales.length > 0 && (
                     <span className="flex h-3.5 min-w-[14px] px-1 items-center justify-center rounded-full bg-amber-500 text-white text-[9px] font-bold">
                       {parkedSales.length}
                     </span>
                   )}
-                  <span className="hidden group-hover:inline-block max-w-0 group-hover:max-w-[110px] overflow-hidden whitespace-nowrap transition-all duration-200 text-xs font-semibold">
-                    Aparcadas {parkedSales.length > 0 ? `(${parkedSales.length})` : ''}
+                  <span className="hidden group-hover:inline-block max-w-0 group-hover:max-w-[140px] overflow-hidden whitespace-nowrap transition-all duration-200 text-xs font-semibold">
+                    Aparcadas & Historial
                   </span>
                 </Button>
               </DialogTrigger>
             </TooltipTrigger>
             <TooltipContent side="bottom" className="text-xs">
-              <span className="font-semibold">Ventas Aparcadas:</span> {parkedSales.length} guardadas
+              <div className="flex flex-col gap-0.5">
+                <span className="font-semibold">Transacciones y Trazabilidad del TPV</span>
+                <span className="text-[10px] text-muted-foreground">
+                  Aparcadas ({parkedSales.length}) &bull; Presupuestos ({quotesList.length}) &bull; Trazabilidad ({salesTraceabilityList.length})
+                </span>
+              </div>
             </TooltipContent>
           </Tooltip>
-          <DialogContent className="max-w-2xl sm:max-w-3xl border border-border bg-card shadow-2xl rounded-2xl">
-            <DialogHeader>
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b pb-3">
+
+          <DialogContent className="max-w-4xl sm:max-w-5xl max-h-[88vh] flex flex-col p-0 overflow-hidden border border-border bg-card shadow-2xl rounded-2xl">
+            {/* Dialog Header */}
+            <DialogHeader className="p-4 sm:p-5 border-b shrink-0 bg-muted/20">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <DialogTitle className="flex items-center gap-2 text-lg">
+                  <DialogTitle className="flex items-center gap-2 text-lg sm:text-xl font-bold">
                     <FolderClock className="h-5 w-5 text-amber-500" />
-                    Ventas Aparcadas
+                    Recuperación y Trazabilidad de Ventas
                     <Badge variant="outline" className="text-xs font-normal ml-1">
                       {branches.find(b => b.id.toString() === selectedBranchId)?.name || 'Sucursal Actual'}
                     </Badge>
                   </DialogTitle>
                   <DialogDescription className="mt-1 text-xs">
+                    Recupere ventas en espera, cotizaciones de presupuestos y consulte la trazabilidad completa de facturas y tickets emitidos.
+                  </DialogDescription>
+                </div>
+                <div className="flex items-center gap-2 self-start sm:self-auto">
+                  <Button 
+                    variant="outline" 
+                    size="sm" 
+                    className="h-8 text-xs gap-1.5"
+                    onClick={loadTransactionsData}
+                    disabled={isLoadingTransactions}
+                  >
+                    <RefreshCw className={cn("h-3.5 w-3.5", isLoadingTransactions && "animate-spin")} />
+                    Actualizar
+                  </Button>
+                </div>
+              </div>
+            </DialogHeader>
+
+            {/* Dialog Body with Tabs */}
+            <div className="p-4 sm:p-5 flex-1 min-h-0 flex flex-col gap-3 overflow-hidden">
+              <Tabs value={transactionsActiveTab} onValueChange={(val: any) => setTransactionsActiveTab(val)} className="w-full flex-1 flex flex-col min-h-0">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 shrink-0">
+                  <TabsList className="grid grid-cols-4 h-9.5 w-full sm:w-auto p-1 bg-muted/80 rounded-xl border">
+                    <TabsTrigger value="parked" className="flex items-center gap-1.5 text-xs font-semibold data-[state=active]:bg-card data-[state=active]:shadow-xs px-2 sm:px-3">
+                      <FolderClock className="h-3.5 w-3.5 text-amber-500" />
+                      <span>Aparcadas</span>
+                      {parkedSales.length > 0 && (
+                        <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-amber-500 text-white font-bold">
+                          {parkedSales.length}
+                        </span>
+                      )}
+                    </TabsTrigger>
+                    <TabsTrigger value="quotes" className="flex items-center gap-1.5 text-xs font-semibold data-[state=active]:bg-card data-[state=active]:shadow-xs px-2 sm:px-3">
+                      <FileText className="h-3.5 w-3.5 text-sky-500" />
+                      <span>Presupuestos</span>
+                      {quotesList.length > 0 && (
+                        <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-sky-500 text-white font-bold">
+                          {quotesList.length}
+                        </span>
+                      )}
+                    </TabsTrigger>
+                    <TabsTrigger value="sales" className="flex items-center gap-1.5 text-xs font-semibold data-[state=active]:bg-card data-[state=active]:shadow-xs px-2 sm:px-3">
+                      <Receipt className="h-3.5 w-3.5 text-emerald-500" />
+                      <span>Trazabilidad</span>
+                      {salesTraceabilityList.length > 0 && (
+                        <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-emerald-500 text-white font-bold">
+                          {salesTraceabilityList.length}
+                        </span>
+                      )}
+                    </TabsTrigger>
+                    <TabsTrigger value="orders" className="flex items-center gap-1.5 text-xs font-semibold data-[state=active]:bg-card data-[state=active]:shadow-xs px-2 sm:px-3">
+                      <Truck className="h-3.5 w-3.5 text-purple-500" />
+                      <span>Pedidos</span>
+                      {ordersList.length > 0 && (
+                        <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-purple-500 text-white font-bold">
+                          {ordersList.length}
+                        </span>
+                      )}
+                    </TabsTrigger>
+                  </TabsList>
+
+                  <div className="relative w-full sm:w-64">
+                    <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+                    <Input 
+                      placeholder="Buscar cliente, folio, nit..."
+                      value={transactionsSearch}
+                      onChange={e => setTransactionsSearch(e.target.value)}
+                      className="h-8.5 pl-8 text-xs rounded-xl"
+                    />
+                  </div>
+                </div>
+
+                {/* Tab 1: Ventas Aparcadas */}
+                <TabsContent value="parked" className="flex-1 min-h-0 pt-2 flex flex-col">
+                  <div className="p-2 mb-2 rounded-lg bg-muted/40 border text-xs flex items-center justify-between">
                     {posSettings?.parkedSalesResumePolicy === 'only_author' ? (
                       <span className="flex items-center gap-1 text-amber-600 dark:text-amber-400 font-medium">
-                        <Lock className="h-3 w-3 shrink-0" />
+                        <Lock className="h-3.5 w-3.5 shrink-0" />
                         Política activa: Solo el vendedor que aparcó la venta (o administradores) puede retomarla.
                       </span>
                     ) : (
                       <span className="flex items-center gap-1 text-muted-foreground">
-                        <Unlock className="h-3 w-3 shrink-0 text-emerald-600" />
+                        <Unlock className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
                         Política activa: Todos los vendedores de esta sucursal pueden retomar ventas aparcadas.
                       </span>
                     )}
-                  </DialogDescription>
-                </div>
-                <Badge variant="secondary" className="text-[11px] self-start sm:self-auto font-mono">
-                  {parkedSales.length} {parkedSales.length === 1 ? 'venta' : 'ventas'}
-                </Badge>
-              </div>
-            </DialogHeader>
-            <div className="py-2">
-              <ScrollArea className="h-72">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Cliente</TableHead>
-                      <TableHead>Vendedor</TableHead>
-                      <TableHead>Terminal</TableHead>
-                      <TableHead>Hora</TableHead>
-                      <TableHead className="text-right">Total</TableHead>
-                      <TableHead className="text-right">Acción</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {parkedSales.length > 0 ? parkedSales.map(sale => {
-                      const allowed = canResumeSale(sale);
-                      const isOwner = (user?.id && sale.salespersonId === user.id) || 
-                                     (user?.name && sale.salespersonName?.toLowerCase() === user.name.toLowerCase());
-                      const formattedTime = sale.timestamp ? (() => {
-                        try {
-                          return format(new Date(sale.timestamp), 'HH:mm dd/MM');
-                        } catch {
-                          return String(sale.timestamp);
-                        }
-                      })() : '--:--';
-                      return (
-                        <TableRow key={sale.id} className={cn(!allowed && "opacity-60 bg-muted/20")}>
-                          <TableCell className="font-medium text-xs">
-                            <div className="font-semibold">{sale.customerName}</div>
-                            <div className="text-[10px] text-muted-foreground">{sale.cart?.length || 0} ítems</div>
-                          </TableCell>
-                          <TableCell className="text-xs">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <Badge 
-                                variant={isOwner ? "default" : "outline"} 
-                                className={cn(
-                                  "text-[10px] py-0 px-1.5 font-normal",
-                                  isOwner && "bg-primary text-primary-foreground font-semibold"
-                                )}
-                              >
-                                {sale.salespersonName || 'Desconocido'}
-                              </Badge>
-                              {isOwner && <span className="text-[9px] text-emerald-600 dark:text-emerald-400 font-semibold">(Tú)</span>}
-                            </div>
-                          </TableCell>
-                          <TableCell className="text-xs text-muted-foreground">
-                            {sale.terminalName || 'Terminal'}
-                          </TableCell>
-                          <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
-                            {formattedTime}
-                          </TableCell>
-                          <TableCell className="text-right font-mono font-semibold text-xs">
-                            Q{sale.total.toFixed(2)}
-                          </TableCell>
-                          <TableCell className="text-right">
-                            {allowed ? (
-                              <Button 
-                                size="sm" 
-                                className="h-7 text-xs bg-amber-600 hover:bg-amber-700 text-white shadow-xs" 
-                                onClick={() => handleResumeSale(sale)}
-                              >
-                                Retomar
-                              </Button>
-                            ) : (
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <span>
-                                    <Button size="sm" variant="outline" disabled className="h-7 text-xs cursor-not-allowed opacity-60 gap-1 text-muted-foreground">
-                                      <Lock className="h-3 w-3 text-muted-foreground" />
-                                      Solo autor
+                    <span className="text-[11px] text-muted-foreground font-mono">{parkedSales.length} ventas</span>
+                  </div>
+
+                  <div className="rounded-xl border flex-1 min-h-0 overflow-hidden flex flex-col">
+                    <ScrollArea className="flex-1">
+                      <Table>
+                        <TableHeader className="bg-muted/30 sticky top-0">
+                          <TableRow>
+                            <TableHead className="text-xs">Cliente</TableHead>
+                            <TableHead className="text-xs">Vendedor</TableHead>
+                            <TableHead className="text-xs">Terminal</TableHead>
+                            <TableHead className="text-xs">Hora</TableHead>
+                            <TableHead className="text-right text-xs">Total</TableHead>
+                            <TableHead className="text-right text-xs">Acción</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {filteredParkedSales.length > 0 ? filteredParkedSales.map(sale => {
+                            const allowed = canResumeSale(sale);
+                            const isOwner = (user?.id && sale.salespersonId === user.id) || 
+                                           (user?.name && sale.salespersonName?.toLowerCase() === user.name.toLowerCase());
+                            const formattedTime = sale.timestamp ? (() => {
+                              try {
+                                return format(new Date(sale.timestamp), 'HH:mm dd/MM');
+                              } catch {
+                                return String(sale.timestamp);
+                              }
+                            })() : '--:--';
+                            return (
+                              <TableRow key={sale.id} className={cn(!allowed && "opacity-60 bg-muted/20")}>
+                                <TableCell className="font-medium text-xs">
+                                  <div className="font-semibold">{sale.customerName}</div>
+                                  <div className="text-[10px] text-muted-foreground">{sale.cart?.length || 0} productos</div>
+                                </TableCell>
+                                <TableCell className="text-xs">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <Badge 
+                                      variant={isOwner ? "default" : "outline"} 
+                                      className={cn(
+                                        "text-[10px] py-0 px-1.5 font-normal",
+                                        isOwner && "bg-primary text-primary-foreground font-semibold"
+                                      )}
+                                    >
+                                      {sale.salespersonName || 'Desconocido'}
+                                    </Badge>
+                                    {isOwner && <span className="text-[9px] text-emerald-600 dark:text-emerald-400 font-semibold">(Tú)</span>}
+                                  </div>
+                                </TableCell>
+                                <TableCell className="text-xs text-muted-foreground">
+                                  {sale.terminalName || 'Terminal'}
+                                </TableCell>
+                                <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
+                                  {formattedTime}
+                                </TableCell>
+                                <TableCell className="text-right font-mono font-semibold text-xs">
+                                  Q{sale.total.toFixed(2)}
+                                </TableCell>
+                                <TableCell className="text-right">
+                                  <div className="flex items-center justify-end gap-1">
+                                    <Button
+                                      variant="ghost"
+                                      size="icon"
+                                      className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                                      title="Ver detalle"
+                                      onClick={() => setSelectedDetailTransaction({ type: 'parked', data: sale })}
+                                    >
+                                      <Eye className="h-3.5 w-3.5" />
                                     </Button>
-                                  </span>
-                                </TooltipTrigger>
-                                <TooltipContent side="left" className="text-xs">
-                                  Solo {sale.salespersonName} o un supervisor puede retomar esta venta.
-                                </TooltipContent>
-                              </Tooltip>
-                            )}
-                          </TableCell>
-                        </TableRow>
-                      );
-                    }) : (
-                      <TableRow>
-                        <TableCell colSpan={6} className="h-28 text-center text-muted-foreground">
-                          <FolderClock className="h-8 w-8 mx-auto mb-2 opacity-40" />
-                          No hay ventas aparcadas en esta sucursal.
-                        </TableCell>
-                      </TableRow>
-                    )}
-                  </TableBody>
-                </Table>
-              </ScrollArea>
+                                    {allowed ? (
+                                      <Button 
+                                        size="sm" 
+                                        className="h-7 text-xs bg-amber-600 hover:bg-amber-700 text-white shadow-xs" 
+                                        onClick={() => handleResumeSale(sale)}
+                                      >
+                                        Retomar
+                                      </Button>
+                                    ) : (
+                                      <Tooltip>
+                                        <TooltipTrigger asChild>
+                                          <span>
+                                            <Button size="sm" variant="outline" disabled className="h-7 text-xs cursor-not-allowed opacity-60 gap-1 text-muted-foreground">
+                                              <Lock className="h-3 w-3 text-muted-foreground" />
+                                              Solo autor
+                                            </Button>
+                                          </span>
+                                        </TooltipTrigger>
+                                        <TooltipContent side="left" className="text-xs">
+                                          Solo {sale.salespersonName} o un supervisor puede retomar esta venta.
+                                        </TooltipContent>
+                                      </Tooltip>
+                                    )}
+                                    <Button
+                                      variant="ghost"
+                                      size="icon"
+                                      className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                                      title="Eliminar venta aparcada"
+                                      onClick={(e) => handleDeleteParkedSale(sale.id, e)}
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </Button>
+                                  </div>
+                                </TableCell>
+                              </TableRow>
+                            );
+                          }) : (
+                            <TableRow>
+                              <TableCell colSpan={6} className="h-32 text-center text-muted-foreground">
+                                <FolderClock className="h-8 w-8 mx-auto mb-2 opacity-40" />
+                                No hay ventas aparcadas en esta sucursal.
+                              </TableCell>
+                            </TableRow>
+                          )}
+                        </TableBody>
+                      </Table>
+                    </ScrollArea>
+                  </div>
+                </TabsContent>
+
+                {/* Tab 2: Presupuestos */}
+                <TabsContent value="quotes" className="flex-1 min-h-0 pt-2 flex flex-col">
+                  <div className="rounded-xl border flex-1 min-h-0 overflow-hidden flex flex-col">
+                    <ScrollArea className="flex-1">
+                      <Table>
+                        <TableHeader className="bg-muted/30 sticky top-0">
+                          <TableRow>
+                            <TableHead className="text-xs">Folio</TableHead>
+                            <TableHead className="text-xs">Cliente</TableHead>
+                            <TableHead className="text-xs">Fecha</TableHead>
+                            <TableHead className="text-xs">Estado</TableHead>
+                            <TableHead className="text-right text-xs">Total</TableHead>
+                            <TableHead className="text-right text-xs">Acción</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {filteredQuotes.length > 0 ? filteredQuotes.map(quote => (
+                            <TableRow key={quote.id}>
+                              <TableCell className="font-mono text-xs font-semibold text-primary">
+                                {quote.id}
+                              </TableCell>
+                              <TableCell className="text-xs">
+                                <div className="font-semibold">{quote.customerName}</div>
+                                <div className="text-[10px] text-muted-foreground">{(quote.products || []).length} ítems cotizados</div>
+                              </TableCell>
+                              <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
+                                {quote.date}
+                                {quote.expiryDate && <div className="text-[10px]">Vence: {quote.expiryDate}</div>}
+                              </TableCell>
+                              <TableCell className="text-xs">
+                                <Badge 
+                                  variant={quote.status === 'Aceptado' ? 'secondary' : quote.status === 'Vencido' ? 'destructive' : 'outline'}
+                                  className="text-[10px] px-1.5 py-0"
+                                >
+                                  {quote.status}
+                                </Badge>
+                              </TableCell>
+                              <TableCell className="text-right font-mono font-semibold text-xs">
+                                {String(quote.total).startsWith('Q') ? quote.total : `Q${quote.total}`}
+                              </TableCell>
+                              <TableCell className="text-right">
+                                <div className="flex items-center justify-end gap-1">
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                                    title="Ver desglose"
+                                    onClick={() => setSelectedDetailTransaction({ type: 'quote', data: quote })}
+                                  >
+                                    <Eye className="h-3.5 w-3.5" />
+                                  </Button>
+                                  <Button 
+                                    size="sm" 
+                                    className="h-7 text-xs bg-sky-600 hover:bg-sky-700 text-white shadow-xs gap-1"
+                                    onClick={() => handleResumeQuote(quote)}
+                                  >
+                                    <RotateCcw className="h-3 w-3" />
+                                    Cargar al Carrito
+                                  </Button>
+                                </div>
+                              </TableCell>
+                            </TableRow>
+                          )) : (
+                            <TableRow>
+                              <TableCell colSpan={6} className="h-32 text-center text-muted-foreground">
+                                <FileText className="h-8 w-8 mx-auto mb-2 opacity-40" />
+                                No se encontraron presupuestos registrados.
+                              </TableCell>
+                            </TableRow>
+                          )}
+                        </TableBody>
+                      </Table>
+                    </ScrollArea>
+                  </div>
+                </TabsContent>
+
+                {/* Tab 3: Trazabilidad de Ventas */}
+                <TabsContent value="sales" className="flex-1 min-h-0 pt-2 flex flex-col">
+                  <div className="rounded-xl border flex-1 min-h-0 overflow-hidden flex flex-col">
+                    <ScrollArea className="flex-1">
+                      <Table>
+                        <TableHeader className="bg-muted/30 sticky top-0">
+                          <TableRow>
+                            <TableHead className="text-xs">Factura / Ticket</TableHead>
+                            <TableHead className="text-xs">Cliente</TableHead>
+                            <TableHead className="text-xs">Vendedor / Terminal</TableHead>
+                            <TableHead className="text-xs">Fecha</TableHead>
+                            <TableHead className="text-xs">Estado</TableHead>
+                            <TableHead className="text-right text-xs">Total / Saldo</TableHead>
+                            <TableHead className="text-right text-xs">Acción</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {filteredInvoices.length > 0 ? filteredInvoices.map(invoice => {
+                            const isPending = invoice.status === 'Pendiente de Pago' || (invoice.remaining > 0 && invoice.status !== 'Anulado');
+                            const isCredit = (invoice.status as string) === 'A Crédito' || (invoice.notes || '').toLowerCase().includes('crédito');
+                            return (
+                              <TableRow key={invoice.invoice}>
+                                <TableCell className="text-xs">
+                                  <div className="font-mono font-bold text-foreground flex items-center gap-1">
+                                    {invoice.invoice}
+                                    {invoice.felUuid && (
+                                      <Badge variant="outline" className="text-[9px] px-1 py-0 border-emerald-300 text-emerald-700 bg-emerald-50 dark:bg-emerald-950/40">
+                                        FEL
+                                      </Badge>
+                                    )}
+                                  </div>
+                                  <div className="text-[10px] text-muted-foreground">{(invoice.products || []).length} productos</div>
+                                </TableCell>
+                                <TableCell className="text-xs">
+                                  <div className="font-semibold">{invoice.customerName}</div>
+                                  <div className="text-[10px] text-muted-foreground">ID: {invoice.customerId}</div>
+                                </TableCell>
+                                <TableCell className="text-xs text-muted-foreground">
+                                  <div>{invoice.sellerName || 'Joel Eliseo'}</div>
+                                  <div className="text-[10px] font-mono">T-{invoice.terminalId || '1'}</div>
+                                </TableCell>
+                                <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
+                                  {invoice.date}
+                                </TableCell>
+                                <TableCell className="text-xs">
+                                  <Badge 
+                                    variant={invoice.status === 'Pagado' ? 'secondary' : invoice.status === 'Anulado' ? 'destructive' : 'outline'}
+                                    className={cn(
+                                      "text-[10px] px-1.5 py-0",
+                                      invoice.status === 'Pagado' && "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300",
+                                      isPending && "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300",
+                                      isCredit && "bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950/40 dark:text-purple-300"
+                                    )}
+                                  >
+                                    {invoice.status}
+                                  </Badge>
+                                </TableCell>
+                                <TableCell className="text-right text-xs font-mono">
+                                  <div className="font-bold">
+                                    {String(invoice.total).startsWith('Q') ? invoice.total : `Q${invoice.total}`}
+                                  </div>
+                                  {(invoice.remaining || 0) > 0 && (
+                                    <div className="text-[10px] text-destructive font-semibold">
+                                      Saldo: Q{invoice.remaining.toFixed(2)}
+                                    </div>
+                                  )}
+                                </TableCell>
+                                <TableCell className="text-right">
+                                  <div className="flex items-center justify-end gap-1">
+                                    <Button
+                                      variant="ghost"
+                                      size="icon"
+                                      className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                                      title="Ver trazabilidad"
+                                      onClick={() => setSelectedDetailTransaction({ type: 'invoice', data: invoice })}
+                                    >
+                                      <Eye className="h-3.5 w-3.5" />
+                                    </Button>
+                                    <Button
+                                      variant="outline"
+                                      size="icon"
+                                      className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                                      title="Reimprimir ticket de venta"
+                                      onClick={() => handleReprintInvoice(invoice)}
+                                    >
+                                      <Printer className="h-3.5 w-3.5" />
+                                    </Button>
+                                    <Button 
+                                      size="sm" 
+                                      className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs gap-1"
+                                      title="Clonar o recuperar al carrito"
+                                      onClick={() => handleResumeInvoiceToCart(invoice)}
+                                    >
+                                      <RotateCcw className="h-3 w-3" />
+                                      Al Carrito
+                                    </Button>
+                                  </div>
+                                </TableCell>
+                              </TableRow>
+                            );
+                          }) : (
+                            <TableRow>
+                              <TableCell colSpan={7} className="h-32 text-center text-muted-foreground">
+                                <Receipt className="h-8 w-8 mx-auto mb-2 opacity-40" />
+                                No hay ventas o facturas registradas.
+                              </TableCell>
+                            </TableRow>
+                          )}
+                        </TableBody>
+                      </Table>
+                    </ScrollArea>
+                  </div>
+                </TabsContent>
+
+                {/* Tab 4: Pedidos y Entregas */}
+                <TabsContent value="orders" className="flex-1 min-h-0 pt-2 flex flex-col">
+                  <div className="rounded-xl border flex-1 min-h-0 overflow-hidden flex flex-col">
+                    <ScrollArea className="flex-1">
+                      <Table>
+                        <TableHeader className="bg-muted/30 sticky top-0">
+                          <TableRow>
+                            <TableHead className="text-xs">ID Pedido</TableHead>
+                            <TableHead className="text-xs">Cliente</TableHead>
+                            <TableHead className="text-xs">Factura Vinculada</TableHead>
+                            <TableHead className="text-xs">Fecha</TableHead>
+                            <TableHead className="text-xs">Estado Logístico</TableHead>
+                            <TableHead className="text-right text-xs">Total</TableHead>
+                            <TableHead className="text-right text-xs">Acción</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {filteredOrders.length > 0 ? filteredOrders.map(order => (
+                            <TableRow key={order.id}>
+                              <TableCell className="font-mono text-xs font-semibold text-primary">
+                                {order.id}
+                              </TableCell>
+                              <TableCell className="text-xs">
+                                <div className="font-semibold">{order.customerName}</div>
+                                <div className="text-[10px] text-muted-foreground">{(order.products || []).length} productos para entrega</div>
+                              </TableCell>
+                              <TableCell className="font-mono text-xs text-muted-foreground">
+                                {order.invoiceId || 'N/A'}
+                              </TableCell>
+                              <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
+                                {order.date}
+                              </TableCell>
+                              <TableCell className="text-xs">
+                                <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-purple-50 text-purple-700 border-purple-200">
+                                  {order.status}
+                                </Badge>
+                              </TableCell>
+                              <TableCell className="text-right font-mono font-semibold text-xs">
+                                {String(order.total).startsWith('Q') ? order.total : `Q${order.total}`}
+                              </TableCell>
+                              <TableCell className="text-right">
+                                <div className="flex items-center justify-end gap-1">
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                                    title="Ver detalle"
+                                    onClick={() => setSelectedDetailTransaction({ type: 'order', data: order })}
+                                  >
+                                    <Eye className="h-3.5 w-3.5" />
+                                  </Button>
+                                  <Button 
+                                    size="sm" 
+                                    className="h-7 text-xs bg-purple-600 hover:bg-purple-700 text-white shadow-xs gap-1"
+                                    onClick={() => handleResumeOrderToCart(order)}
+                                  >
+                                    <RotateCcw className="h-3 w-3" />
+                                    Cargar al Carrito
+                                  </Button>
+                                </div>
+                              </TableCell>
+                            </TableRow>
+                          )) : (
+                            <TableRow>
+                              <TableCell colSpan={7} className="h-32 text-center text-muted-foreground">
+                                <Truck className="h-8 w-8 mx-auto mb-2 opacity-40" />
+                                No hay pedidos activos registrados.
+                              </TableCell>
+                            </TableRow>
+                          )}
+                        </TableBody>
+                      </Table>
+                    </ScrollArea>
+                  </div>
+                </TabsContent>
+              </Tabs>
             </div>
           </DialogContent>
         </Dialog>
@@ -5048,6 +5656,151 @@ function TPVContent() {
               Diferacsa POS • Control de Inventarios
             </span>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Submodal de Trazabilidad y Detalle de Transacción */}
+      <Dialog open={!!selectedDetailTransaction} onOpenChange={(open) => !open && setSelectedDetailTransaction(null)}>
+        <DialogContent className="max-w-2xl border border-border bg-card shadow-2xl rounded-2xl">
+          {selectedDetailTransaction && (
+            <>
+              <DialogHeader>
+                <div className="flex items-center justify-between gap-2 border-b pb-3">
+                  <DialogTitle className="flex items-center gap-2 text-base font-bold">
+                    {selectedDetailTransaction.type === 'quote' && <FileText className="h-4 w-4 text-sky-500" />}
+                    {selectedDetailTransaction.type === 'invoice' && <Receipt className="h-4 w-4 text-emerald-500" />}
+                    {selectedDetailTransaction.type === 'order' && <Truck className="h-4 w-4 text-purple-500" />}
+                    {selectedDetailTransaction.type === 'parked' && <FolderClock className="h-4 w-4 text-amber-500" />}
+                    <span>
+                      {selectedDetailTransaction.type === 'quote' ? `Presupuesto: ${selectedDetailTransaction.data.id}` :
+                       selectedDetailTransaction.type === 'invoice' ? `Trazabilidad de Factura: ${selectedDetailTransaction.data.invoice}` :
+                       selectedDetailTransaction.type === 'order' ? `Pedido: ${selectedDetailTransaction.data.id}` :
+                       'Venta Aparcada'}
+                    </span>
+                  </DialogTitle>
+                  <Badge variant="outline" className="text-xs font-mono">
+                    {selectedDetailTransaction.data.status || 'Registrado'}
+                  </Badge>
+                </div>
+                <DialogDescription className="text-xs pt-1">
+                  Cliente: <strong className="text-foreground">{selectedDetailTransaction.data.customerName}</strong>
+                  {selectedDetailTransaction.data.sellerName && ` • Vendedor: ${selectedDetailTransaction.data.sellerName}`}
+                  {selectedDetailTransaction.data.terminalName && ` • Terminal: ${selectedDetailTransaction.data.terminalName}`}
+                  {selectedDetailTransaction.data.date && ` • Fecha: ${selectedDetailTransaction.data.date}`}
+                </DialogDescription>
+              </DialogHeader>
+
+              <div className="py-2 space-y-3">
+                {/* Desglose de Productos */}
+                <div className="rounded-xl border overflow-hidden">
+                  <ScrollArea className="max-h-56">
+                    <Table>
+                      <TableHeader className="bg-muted/40 sticky top-0">
+                        <TableRow>
+                          <TableHead className="text-xs">Producto / SKU</TableHead>
+                          <TableHead className="text-center text-xs">Cant.</TableHead>
+                          <TableHead className="text-right text-xs">Precio</TableHead>
+                          <TableHead className="text-right text-xs">Subtotal</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {((selectedDetailTransaction.data.products || selectedDetailTransaction.data.cart) || []).map((item: any, idx: number) => {
+                          const qty = typeof item.qty === 'number' ? item.qty : (typeof item.quantity === 'number' ? item.quantity : 1);
+                          const price = typeof item.price === 'number' ? item.price : (parseFloat(String(item.price).replace(/[^0-9.]/g, '')) || 0);
+                          return (
+                            <TableRow key={idx}>
+                              <TableCell className="text-xs">
+                                <div className="font-medium">{item.name || item.sku}</div>
+                                <div className="text-[10px] text-muted-foreground font-mono">{item.sku}</div>
+                              </TableCell>
+                              <TableCell className="text-center text-xs font-mono">{qty}</TableCell>
+                              <TableCell className="text-right text-xs font-mono">Q{price.toFixed(2)}</TableCell>
+                              <TableCell className="text-right text-xs font-mono font-semibold">Q{(qty * price).toFixed(2)}</TableCell>
+                            </TableRow>
+                          );
+                        })}
+                      </TableBody>
+                    </Table>
+                  </ScrollArea>
+                </div>
+
+                {/* Trazabilidad Fiscal y Saldos */}
+                {selectedDetailTransaction.type === 'invoice' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                    <div className="p-2.5 rounded-xl border bg-muted/20 space-y-1">
+                      <span className="font-semibold block text-[11px] text-muted-foreground uppercase">Trazabilidad Fiscal FEL</span>
+                      <div><span className="text-muted-foreground">Estado Fiscal:</span> {selectedDetailTransaction.data.felUuid ? 'Certificado SAT / FEL' : 'Emisión Fiscal Local'}</div>
+                      {selectedDetailTransaction.data.felUuid && (
+                        <div className="font-mono text-[10px] truncate" title={selectedDetailTransaction.data.felUuid}>
+                          UUID: {selectedDetailTransaction.data.felUuid}
+                        </div>
+                      )}
+                      {selectedDetailTransaction.data.certifiedAt && (
+                        <div className="text-[10px] text-muted-foreground">Fecha: {selectedDetailTransaction.data.certifiedAt}</div>
+                      )}
+                    </div>
+
+                    <div className="p-2.5 rounded-xl border bg-muted/20 space-y-1">
+                      <span className="font-semibold block text-[11px] text-muted-foreground uppercase">Liquidación de Cuenta</span>
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Total Factura:</span>
+                        <span className="font-mono font-bold">
+                          {typeof selectedDetailTransaction.data.total === 'number' ? `Q${selectedDetailTransaction.data.total.toFixed(2)}` : selectedDetailTransaction.data.total}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Saldo Pendiente:</span>
+                        <span className={cn("font-mono font-bold", (selectedDetailTransaction.data.remaining || 0) > 0 ? "text-destructive" : "text-emerald-600")}>
+                          Q{(selectedDetailTransaction.data.remaining || 0).toFixed(2)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <DialogFooter className="flex flex-col sm:flex-row items-center justify-between gap-2 border-t pt-3">
+                <Button variant="ghost" size="sm" onClick={() => setSelectedDetailTransaction(null)}>
+                  Cerrar
+                </Button>
+                <div className="flex items-center gap-2">
+                  {selectedDetailTransaction.type === 'invoice' && (
+                    <Button 
+                      variant="outline" 
+                      size="sm" 
+                      className="gap-1.5 text-xs"
+                      onClick={() => {
+                        handleReprintInvoice(selectedDetailTransaction.data);
+                        setSelectedDetailTransaction(null);
+                      }}
+                    >
+                      <Printer className="h-3.5 w-3.5" />
+                      Reimprimir Comprobante
+                    </Button>
+                  )}
+                  <Button 
+                    size="sm" 
+                    className="gap-1.5 text-xs bg-primary text-primary-foreground shadow-xs"
+                    onClick={() => {
+                      if (selectedDetailTransaction.type === 'quote') {
+                        handleResumeQuote(selectedDetailTransaction.data);
+                      } else if (selectedDetailTransaction.type === 'invoice') {
+                        handleResumeInvoiceToCart(selectedDetailTransaction.data);
+                      } else if (selectedDetailTransaction.type === 'order') {
+                        handleResumeOrderToCart(selectedDetailTransaction.data);
+                      } else if (selectedDetailTransaction.type === 'parked') {
+                        handleResumeSale(selectedDetailTransaction.data);
+                      }
+                      setSelectedDetailTransaction(null);
+                    }}
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Cargar al Carrito
+                  </Button>
+                </div>
+              </DialogFooter>
+            </>
+          )}
         </DialogContent>
       </Dialog>
     </>
