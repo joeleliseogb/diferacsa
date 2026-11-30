@@ -128,12 +128,18 @@ Desglose anidado en subtareas atómicas e independientes:
 * **Reproducir el error:** Antes de tocar código, comprende y reproduce el fallo.
 * **Solución real vs. parche:** Un bloque `try/catch` vacío o una comprobación `if (!x) return null` que solo esconda el síntoma no es una solución válida. Ataca el origen del dato erróneo.
 
-## Verificación de Compilación y Tipado Obligatoria
-* Tras cualquier cambio sustancial, ejecuta:
+## Verificación de Compilación, Calidad y Pruebas Obligatorias
+* Tras cualquier cambio sustancial, ejecuta la cadena de calidad completa:
   ```bash
-  export PATH=/tmp/node/bin:$PATH && npx tsc --noEmit
+  npm run check:secrets
+  npm run typecheck
+  npm run lint:biome
+  npm run test
   ```
-* El código debe compilar con **0 errores** antes de dar por concluida la tarea.
+* El código debe compilar con **0 errores de TypeScript**, **0 secretos filtrados** y **100% de pruebas unitarias/integración pasando** antes de dar por concluida la tarea.
+* Para flujos de TPV/Caja, ejecutar `npm run test:e2e` (Playwright) y auditoría en vivo con **Chrome DevTools** / subagente `browser`.
+* Para cálculos monetarios, impuestos SAT (IVA 12%, ISR) y comisiones, usar exclusivamente `src/lib/money.ts` (`decimal.js`); queda prohibida la aritmética `float` nativa en totales fiscales.
+* Revisar cambios sustantivos con **Google EGM** (`egm-codebase-details`), **SonarQube** (`sonar`) y **Qodo** (`qodo-review`) antes de commit/PR, y confirmar telemetría limpia en **Sentry**.
 
 ## Verificación Visual en Vivo (Subagente Browser)
 * Para cualquier modificación en interfaces (TPV, Inventario, Facturación, Modales):
