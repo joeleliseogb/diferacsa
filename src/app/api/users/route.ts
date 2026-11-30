@@ -35,6 +35,11 @@ export async function GET(request: NextRequest) {
       branchName: u.branch?.name || 'Casa Matriz',
       pin: u.pin,
       password: u.password,
+      baseSalary: u.baseSalary ?? 3650.00,
+      bonusIncentive: u.bonusIncentive ?? 250.00,
+      commissionRate: u.commissionRate ?? 1.5,
+      commissionType: u.commissionType ?? 'sales_total',
+      hiringDate: u.hiringDate ? u.hiringDate.toISOString().split('T')[0] : (u.createdAt ? u.createdAt.toISOString().split('T')[0] : '2024-01-01'),
     }));
 
     return NextResponse.json({ items: formatted, total: formatted.length });

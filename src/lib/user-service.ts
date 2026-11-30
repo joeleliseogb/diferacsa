@@ -24,6 +24,12 @@ export interface User {
   branchName?: string;
   password?: string;
   pin?: string;
+  // Compensación, Comisiones y Prestaciones de Ley (Guatemala)
+  baseSalary?: number; // Salario Ordinario Mensual (Q)
+  bonusIncentive?: number; // Bonificación Incentivo Ley D. 78-89 (Q250.00)
+  commissionRate?: number; // % Comisión de ventas (ej: 1.5% o 2.0%)
+  commissionType?: 'sales_total' | 'gross_margin'; // Base de cálculo
+  hiringDate?: string; // Fecha de contratación (YYYY-MM-DD)
 }
 
 // --- USUARIOS REALES IMPORTADOS DE FERRETERÍA GONZÁLEZ (CASA MATRIZ) ---

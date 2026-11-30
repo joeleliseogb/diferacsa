@@ -15,33 +15,48 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const period = searchParams.get('period') || '2026'; // '2026', 'all', '2025', '2024', 'month', 'today'
+    const branchId = searchParams.get('branchId') || 'all';
+
+    const now = new Date();
+    const currentYear = now.getFullYear();
+    const currentMonth = now.getMonth();
 
     let invoiceDateFilter = '';
     let purchaseDateFilter = '';
     let isDailyTrend = false;
     let isYearlyTrend = false;
 
+    const invoiceBranchFilter = branchId !== 'all' ? `AND branchId = '${branchId}'` : '';
+    const purchaseBranchFilter = branchId !== 'all' ? `AND branchId = '${branchId}'` : '';
+    const stockBranchClause = branchId !== 'all' ? `WHERE warehouseId IN (SELECT id FROM Warehouse WHERE branchId = '${branchId}')` : '';
+
     if (period === 'all') {
       isYearlyTrend = true;
       invoiceDateFilter = '';
       purchaseDateFilter = '';
     } else if (period === 'today') {
-      // Día más reciente o fecha actual
-      const todayISO = new Date().toISOString().split('T')[0];
-      invoiceDateFilter = `AND date >= '${todayISO}T00:00:00Z' AND date <= '${todayISO}T23:59:59Z'`;
-      purchaseDateFilter = `AND date >= '${todayISO}T00:00:00Z' AND date <= '${todayISO}T23:59:59Z'`;
+      const todayStart = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0));
+      const todayEnd = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999));
+      invoiceDateFilter = `AND date >= '${todayStart.toISOString()}' AND date <= '${todayEnd.toISOString()}'`;
+      purchaseDateFilter = `AND date >= '${todayStart.toISOString()}' AND date <= '${todayEnd.toISOString()}'`;
       isDailyTrend = true;
     } else if (period === 'month' || period === 'this_month') {
-      // Mes activo 2026-05
-      invoiceDateFilter = "AND date >= '2026-05-01T00:00:00Z' AND date <= '2026-05-31T23:59:59Z'";
-      purchaseDateFilter = "AND date >= '2026-05-01T00:00:00Z' AND date <= '2026-05-31T23:59:59Z'";
+      const startOfMonth = new Date(Date.UTC(currentYear, currentMonth, 1, 0, 0, 0));
+      const endOfMonth = new Date(Date.UTC(currentYear, currentMonth + 1, 0, 23, 59, 59, 999));
+      invoiceDateFilter = `AND date >= '${startOfMonth.toISOString()}' AND date <= '${endOfMonth.toISOString()}'`;
+      purchaseDateFilter = `AND date >= '${startOfMonth.toISOString()}' AND date <= '${endOfMonth.toISOString()}'`;
       isDailyTrend = true;
     } else {
-      // Por defecto o año específico ('2026', '2025', '2024', etc.)
-      const targetYear = period.replace(/[^0-9]/g, '') || '2026';
-      invoiceDateFilter = `AND date >= '${targetYear}-01-01T00:00:00Z' AND date <= '${targetYear}-12-31T23:59:59Z'`;
-      purchaseDateFilter = `AND date >= '${targetYear}-01-01T00:00:00Z' AND date <= '${targetYear}-12-31T23:59:59Z'`;
+      const targetYear = period.replace(/[^0-9]/g, '') || String(currentYear);
+      invoiceDateFilter = `AND date >= '${targetYear}-01-01T00:00:00.000Z' AND date <= '${targetYear}-12-31T23:59:59.999Z'`;
+      purchaseDateFilter = `AND date >= '${targetYear}-01-01T00:00:00.000Z' AND date <= '${targetYear}-12-31T23:59:59.999Z'`;
     }
+
+    // Consulta de sucursales disponibles
+    const allBranches = await prisma.branch.findMany({
+      select: { id: true, code: true, name: true, isMain: true },
+      orderBy: { isMain: 'desc' },
+    });
 
     // Consultas en paralelo
     const [
@@ -51,6 +66,7 @@ export async function GET(request: NextRequest) {
       stockKpiRaw,
       trendRaw,
       recentInvoicesRaw,
+      branchSummaryRaw,
     ]: any[] = await Promise.all([
       // 1. KPIs de Ventas
       prisma.$queryRawUnsafe(`
@@ -62,7 +78,7 @@ export async function GET(request: NextRequest) {
           coalesce(sum(case when isCredit = 1 then total else 0 end), 0) as creditSales,
           coalesce(sum(case when isCredit = 0 then total else 0 end), 0) as cashSales
         FROM Invoice 
-        WHERE isCancelled = 0 ${invoiceDateFilter}
+        WHERE isCancelled = 0 ${invoiceDateFilter} ${invoiceBranchFilter}
       `),
       // 2. KPIs de Compras / Costos
       prisma.$queryRawUnsafe(`
@@ -70,22 +86,33 @@ export async function GET(request: NextRequest) {
           count(*) as purchaseCount, 
           coalesce(sum(total), 0) as totalPurchases 
         FROM Purchase 
-        WHERE isCancelled = 0 ${purchaseDateFilter}
+        WHERE isCancelled = 0 ${purchaseDateFilter} ${purchaseBranchFilter}
       `),
       // 3. Clientes y Cuentas por Cobrar
-      prisma.$queryRawUnsafe(`
-        SELECT 
-          count(*) as totalCustomers, 
-          count(case when currentBalance > 0 then 1 end) as debtorsCount,
-          coalesce(sum(case when currentBalance > 0 then currentBalance else 0 end), 0) as totalReceivable 
-        FROM Customer
-      `),
-      // 4. Inventario Global
+      branchId === 'all'
+        ? prisma.$queryRawUnsafe(`
+            SELECT 
+              count(*) as totalCustomers, 
+              count(case when currentBalance > 0 then 1 end) as debtorsCount,
+              coalesce(sum(case when currentBalance > 0 then currentBalance else 0 end), 0) as totalReceivable 
+            FROM Customer
+          `)
+        : prisma.$queryRawUnsafe(`
+            SELECT 
+              count(DISTINCT c.id) as totalCustomers, 
+              count(DISTINCT case when i.balance > 0 then c.id end) as debtorsCount,
+              coalesce(sum(case when i.balance > 0 then i.balance else 0 end), 0) as totalReceivable 
+            FROM Customer c
+            JOIN Invoice i ON i.customerId = c.id
+            WHERE i.branchId = '${branchId}' AND i.isCredit = 1 AND i.isCancelled = 0
+          `),
+      // 4. Inventario Global / Por Sucursal
       prisma.$queryRawUnsafe(`
         SELECT 
           count(DISTINCT productId) as totalCatalogProducts, 
           coalesce(sum(quantity), 0) as totalUnitsInStock 
         FROM ProductStock
+        ${stockBranchClause}
       `),
       // 5. Tendencia temporal para el gráfico
       prisma.$queryRawUnsafe(
@@ -96,7 +123,7 @@ export async function GET(request: NextRequest) {
               round(sum(total), 2) as total,
               count(*) as salesCount
             FROM Invoice 
-            WHERE isCancelled = 0 ${invoiceDateFilter}
+            WHERE isCancelled = 0 ${invoiceDateFilter} ${invoiceBranchFilter}
             GROUP BY label 
             ORDER BY label ASC
           `
@@ -107,7 +134,7 @@ export async function GET(request: NextRequest) {
               round(sum(total), 2) as total,
               count(*) as salesCount
             FROM Invoice 
-            WHERE isCancelled = 0
+            WHERE isCancelled = 0 ${invoiceBranchFilter}
             GROUP BY label 
             ORDER BY label ASC
           `
@@ -117,12 +144,12 @@ export async function GET(request: NextRequest) {
               round(sum(total), 2) as total,
               count(*) as salesCount
             FROM Invoice 
-            WHERE isCancelled = 0 ${invoiceDateFilter}
+            WHERE isCancelled = 0 ${invoiceDateFilter} ${invoiceBranchFilter}
             GROUP BY label 
             ORDER BY label ASC
           `
       ),
-      // 6. Actividad y Ventas Recientes (Últimas transacciones reales)
+      // 6. Actividad y Ventas Recientes
       prisma.$queryRawUnsafe(`
         SELECT 
           inv.id, 
@@ -131,12 +158,28 @@ export async function GET(request: NextRequest) {
           round(inv.total, 2) as total, 
           inv.isCredit, 
           coalesce(c.name, 'CONSUMIDOR FINAL') as customerName,
-          (SELECT count(*) FROM InvoiceItem ii WHERE ii.invoiceId = inv.id) as itemCount
+          (SELECT count(*) FROM InvoiceItem ii WHERE ii.invoiceId = inv.id) as itemCount,
+          b.name as branchName
         FROM Invoice inv
         LEFT JOIN Customer c ON inv.customerId = c.id
-        WHERE inv.isCancelled = 0
+        LEFT JOIN Branch b ON inv.branchId = b.id
+        WHERE inv.isCancelled = 0 ${invoiceBranchFilter.replace(/branchId/g, 'inv.branchId')}
         ORDER BY inv.date DESC
         LIMIT 6
+      `),
+      // 7. Comparativa de Sucursales
+      prisma.$queryRawUnsafe(`
+        SELECT 
+          b.id,
+          b.code,
+          b.name,
+          b.isMain,
+          count(i.id) as salesCount,
+          coalesce(round(sum(i.total), 2), 0) as totalSales
+        FROM Branch b
+        LEFT JOIN Invoice i ON i.branchId = b.id AND i.isCancelled = 0 ${invoiceDateFilter.replace(/date/g, 'i.date')}
+        GROUP BY b.id
+        ORDER BY totalSales DESC
       `),
     ]);
 
@@ -151,7 +194,6 @@ export async function GET(request: NextRequest) {
     const activeCustomersNum = Number(salesKpi.activeCustomers || 0);
 
     // Margen operativo y ganancia neta estimada
-    // En ferretería y distribución de materiales, el margen comercial promedio sobre ventas se sitúa entre el 22% y 28%
     const estimatedMarginRate = 0.25; // 25% margen neto/bruto comercial
     let grossProfit = 0;
     let estimatedCosts = 0;
@@ -183,7 +225,6 @@ export async function GET(request: NextRequest) {
         salesCount: Number(r.salesCount || 0),
       }));
     } else {
-      // Gráfico mensual Ene-Dic
       const monthMap: Record<string, { total: number; salesCount: number }> = {};
       (trendRaw || []).forEach((r: any) => {
         monthMap[r.label] = {
@@ -203,8 +244,25 @@ export async function GET(request: NextRequest) {
       });
     }
 
+    const branchesList = [
+      { id: 'all', code: 'ALL', name: 'Todas las Sucursales', isMain: false },
+      ...allBranches,
+    ];
+
+    const branchSummary = (branchSummaryRaw || []).map((b: any) => ({
+      id: b.id,
+      code: b.code,
+      name: b.name,
+      isMain: Boolean(b.isMain),
+      salesCount: Number(b.salesCount || 0),
+      totalSales: Number(b.totalSales || 0),
+    }));
+
     const payload = serializeBigInt({
       period,
+      branchId,
+      branches: branchesList,
+      branchSummary,
       summary: {
         totalSales: totalSalesNum,
         salesCount: salesCountNum,

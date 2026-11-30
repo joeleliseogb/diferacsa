@@ -45,6 +45,7 @@ import {
   SlidersHorizontal,
   Info,
   ArrowRight,
+  Store,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -131,8 +132,31 @@ interface ReorderAnalytics {
   items: ReorderItem[];
 }
 
+interface BranchItem {
+  id: string;
+  code: string;
+  name: string;
+  isMain?: boolean;
+}
+
+interface BranchComparisonItem {
+  id: string;
+  code: string;
+  name: string;
+  isMain: boolean;
+  invoiceCount: number;
+  totalSales: number;
+  averageTicket: number;
+  creditSales: number;
+  cashSales: number;
+  percentage: number;
+}
+
 interface ReportData {
   period: string;
+  branchId?: string;
+  branches?: BranchItem[];
+  branchComparison?: BranchComparisonItem[];
   summary: {
     totalSales: number;
     salesCount: number;
@@ -393,6 +417,12 @@ interface PrintableReportsDocumentProps {
 }
 
 const getPeriodLabel = (p: string, start?: string, end?: string) => {
+  const now = new Date();
+  const currentMonthName = now.toLocaleDateString('es-GT', { month: 'long' });
+  const prevMonthDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  const prevMonthName = prevMonthDate.toLocaleDateString('es-GT', { month: 'long' });
+  const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
   if (p === 'custom' && start && end) {
     return `Del ${start} al ${end}`;
   }
@@ -403,8 +433,8 @@ const getPeriodLabel = (p: string, start?: string, end?: string) => {
     case '2024': return 'Año Fiscal 2024';
     case '2023': return 'Año Fiscal 2023';
     case '2022': return 'Año Fiscal 2022';
-    case 'this_month': return 'Mes Actual (Mayo 2026)';
-    case 'last_month': return 'Mes Anterior (Abril 2026)';
+    case 'this_month': return `Mes Actual (${cap(currentMonthName)})`;
+    case 'last_month': return `Mes Anterior (${cap(prevMonthName)})`;
     case 'last_30_days': return 'Últimos 30 Días';
     case 'last_90_days': return 'Últimos 90 Días';
     case '12months': return 'Últimos 12 Meses';
@@ -864,8 +894,9 @@ PrintableReportsDocument.displayName = 'PrintableReportsDocument';
 
 export default function ReportsPage() {
   const [period, setPeriod] = useState<string>('all');
+  const [selectedBranch, setSelectedBranch] = useState<string>('all');
   const [startDate, setStartDate] = useState<string>('2026-01-01');
-  const [endDate, setEndDate] = useState<string>('2026-05-18');
+  const [endDate, setEndDate] = useState<string>('2026-11-27');
   const [showCustomRange, setShowCustomRange] = useState<boolean>(false);
   const [data, setData] = useState<ReportData | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -986,10 +1017,10 @@ export default function ReportsPage() {
     }
   };
 
-  const fetchReports = async (selectedPeriod: string, customStart?: string, customEnd?: string) => {
+  const fetchReports = async (selectedPeriod: string, customStart?: string, customEnd?: string, branch: string = selectedBranch) => {
     setLoading(true);
     try {
-      let url = `/api/reports?period=${encodeURIComponent(selectedPeriod)}`;
+      let url = `/api/reports?period=${encodeURIComponent(selectedPeriod)}&branchId=${encodeURIComponent(branch)}`;
       if (selectedPeriod === 'custom' || (customStart && customEnd)) {
         const s = customStart || startDate;
         const e = customEnd || endDate;
@@ -1013,20 +1044,27 @@ export default function ReportsPage() {
   };
 
   useEffect(() => {
-    fetchReports(period);
+    fetchReports(period, startDate, endDate, selectedBranch);
   }, []);
+
+  const handleBranchChange = (branch: string) => {
+    setSelectedBranch(branch);
+    startTransition(() => {
+      fetchReports(period, startDate, endDate, branch);
+    });
+  };
 
   const handlePeriodChange = (val: string) => {
     setPeriod(val);
     if (val === 'custom') {
       setShowCustomRange(true);
       startTransition(() => {
-        fetchReports('custom', startDate, endDate);
+        fetchReports('custom', startDate, endDate, selectedBranch);
       });
     } else {
       setShowCustomRange(false);
       startTransition(() => {
-        fetchReports(val);
+        fetchReports(val, undefined, undefined, selectedBranch);
       });
     }
   };
@@ -1035,7 +1073,7 @@ export default function ReportsPage() {
     setPeriod('custom');
     setShowCustomRange(true);
     startTransition(() => {
-      fetchReports('custom', startDate, endDate);
+      fetchReports('custom', startDate, endDate, selectedBranch);
     });
   };
 
@@ -1154,6 +1192,9 @@ export default function ReportsPage() {
     if (tipo === 'ventas' || tipo === 'resumen') {
       headers = ['Periodo', 'Total Facturado (Q)', 'Cantidad de Ventas'];
       rows = (data.salesTrend || []).map(r => [r.label, r.totalSales.toFixed(2), r.salesCount.toString()]);
+    } else if (tipo === 'sucursales') {
+      headers = ['Código', 'Sucursal', 'Facturas Emitidas', 'Total Facturado (Q)', 'Ticket Promedio (Q)', 'Ventas Contado (Q)', 'Ventas Crédito (Q)', '% Participación'];
+      rows = (data.branchComparison || []).map(b => [b.code, `"${b.name}"`, b.invoiceCount.toString(), b.totalSales.toFixed(2), b.averageTicket.toFixed(2), b.cashSales.toFixed(2), b.creditSales.toFixed(2), `${b.percentage}%`]);
     } else if (tipo === 'familias') {
       headers = ['Familia / Categoría', 'Cantidad Productos', 'Unidades Vendidas', 'Total Facturado (Q)', 'Stock Actual', '% Participación'];
       rows = (data.categoryComparison || []).map(c => [`"${c.name}"`, c.productCount.toString(), c.unitsSold.toString(), c.totalSales.toFixed(2), c.inStock.toString(), `${c.percentage}%`]);
@@ -1235,14 +1276,18 @@ export default function ReportsPage() {
               <p className="text-sm text-muted-foreground">
                 Análisis comparativo entre familias, productos, proveedores, vendedores y períodos fiscales.
               </p>
-              <div className="flex items-center gap-2 mt-1">
-                <Badge variant="outline" className="text-[11px] font-medium border-primary/40 text-primary bg-primary/5 gap-1.5 py-0.5">
-                  <Calendar className="h-3 w-3" />
+              <div className="flex items-center flex-wrap gap-2 mt-1">
+                <Badge variant="outline" className="text-[11px] font-semibold border-primary/40 text-primary bg-primary/5 gap-1.5 py-0.5">
+                  <Store className="h-3 w-3" />
+                  <span>{data?.branches?.find(b => b.id === selectedBranch)?.name || 'Todas las Sucursales'}</span>
+                </Badge>
+                <Badge variant="outline" className="text-[11px] font-medium border-border/70 text-muted-foreground bg-card gap-1.5 py-0.5">
+                  <Calendar className="h-3 w-3 text-primary" />
                   <span>Período: <strong>{getPeriodLabel(period, startDate, endDate)}</strong></span>
                 </Badge>
                 {data && (
                   <span className="text-xs text-muted-foreground font-mono">
-                    {data.summary.salesCount.toLocaleString('es-GT')} facturas • Total: <strong className="text-foreground">Q{data.summary.totalSales.toLocaleString('es-GT', { minimumFractionDigits: 2 })}</strong>
+                    {data.summary.salesCount.toLocaleString('es-GT')} facturas • Total: <strong className="text-foreground">Q{data.summary.totalSales.toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
                   </span>
                 )}
               </div>
@@ -1250,8 +1295,29 @@ export default function ReportsPage() {
           </div>
         </div>
 
-        {/* Controles de Período y Exportación */}
+        {/* Controles de Sucursal, Período y Exportación */}
         <div className="flex items-center flex-wrap gap-2 print:hidden">
+          {/* Selector de Sucursal */}
+          <div className="flex items-center gap-1.5 bg-card border border-border/70 rounded-xl px-2.5 py-1 shadow-sm">
+            <Building2 className="h-4 w-4 text-primary shrink-0" />
+            <Select value={selectedBranch} onValueChange={handleBranchChange}>
+              <SelectTrigger className="border-0 shadow-none h-8 w-[205px] text-xs font-semibold focus:ring-0">
+                <SelectValue placeholder="Todas las Sucursales" />
+              </SelectTrigger>
+              <SelectContent>
+                {(data?.branches || [
+                  { id: 'all', code: 'ALL', name: 'Todas las Sucursales' },
+                  { id: 'branch-matriz', code: 'MATRIZ', name: 'Casa Matriz (Tacaná)' },
+                  { id: 'branch-sucursal-2', code: 'SUJCHAY', name: 'Sucursal 2 (Sujchay)' }
+                ]).map((b) => (
+                  <SelectItem key={b.id} value={b.id} className="text-xs">
+                    {b.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
           <div className="flex items-center gap-1.5 bg-card border border-border/70 rounded-xl px-2.5 py-1 shadow-sm">
             <Calendar className="h-4 w-4 text-muted-foreground shrink-0" />
             <Select value={period} onValueChange={handlePeriodChange}>
@@ -1261,15 +1327,15 @@ export default function ReportsPage() {
               <SelectContent>
                 <SelectItem value="all">Histórico Completo (2009–2026)</SelectItem>
                 <SelectItem value="2026">Año 2026 (Actual)</SelectItem>
-                <SelectItem value="2025">Año 2025</SelectItem>
-                <SelectItem value="2024">Año 2024</SelectItem>
-                <SelectItem value="2023">Año 2023</SelectItem>
-                <SelectItem value="2022">Año 2022</SelectItem>
-                <SelectItem value="this_month">Mes Actual (Mayo 2026)</SelectItem>
-                <SelectItem value="last_month">Mes Anterior (Abril 2026)</SelectItem>
+                <SelectItem value="this_month">Mes en Curso</SelectItem>
+                <SelectItem value="last_month">Mes Anterior</SelectItem>
                 <SelectItem value="last_30_days">Últimos 30 Días</SelectItem>
                 <SelectItem value="last_90_days">Últimos 90 Días</SelectItem>
                 <SelectItem value="12months">Últimos 12 Meses</SelectItem>
+                <SelectItem value="2025">Año Fiscal 2025</SelectItem>
+                <SelectItem value="2024">Año Fiscal 2024</SelectItem>
+                <SelectItem value="2023">Año Fiscal 2023</SelectItem>
+                <SelectItem value="2022">Año Fiscal 2022</SelectItem>
                 <SelectItem value="custom">📅 Rango Personalizado...</SelectItem>
               </SelectContent>
             </Select>
@@ -1380,17 +1446,17 @@ export default function ReportsPage() {
       {/* 4 Tarjetas Métricas Principales (KPIs) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
         <Card className="rounded-2xl border-border/70 shadow-sm bg-card hover:border-primary/40 transition-all">
-          <CardContent className="p-4 flex items-center justify-between">
-            <div className="space-y-1">
+          <CardContent className="p-4 flex items-center justify-between gap-2">
+            <div className="space-y-1 min-w-0 flex-1">
               <p className="text-xs font-medium text-muted-foreground">Total Ventas</p>
               {loading ? (
                 <Skeleton className="h-7 w-28" />
               ) : (
-                <p className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
+                <p className="text-lg sm:text-xl xl:text-2xl font-bold tracking-tight text-foreground truncate">
                   {formattedSummary?.totalSales}
                 </p>
               )}
-              <p className="text-[11px] text-muted-foreground flex items-center gap-1 font-mono">
+              <p className="text-[11px] text-muted-foreground flex items-center gap-1 font-mono truncate">
                 <span>{formattedSummary?.salesCount} facturas</span>
                 <span>•</span>
                 <span className="text-emerald-600 font-semibold">Q{data?.summary?.averageTicket.toFixed(0)} prom.</span>
@@ -1403,17 +1469,17 @@ export default function ReportsPage() {
         </Card>
 
         <Card className="rounded-2xl border-border/70 shadow-sm bg-card hover:border-emerald-500/40 transition-all">
-          <CardContent className="p-4 flex items-center justify-between">
-            <div className="space-y-1">
+          <CardContent className="p-4 flex items-center justify-between gap-2">
+            <div className="space-y-1 min-w-0 flex-1">
               <p className="text-xs font-medium text-muted-foreground">Cuentas por Cobrar</p>
               {loading ? (
                 <Skeleton className="h-7 w-28" />
               ) : (
-                <p className="text-xl sm:text-2xl font-bold tracking-tight text-amber-600 dark:text-amber-400">
+                <p className="text-lg sm:text-xl xl:text-2xl font-bold tracking-tight text-amber-600 dark:text-amber-400 truncate">
                   {formattedSummary?.totalReceivable}
                 </p>
               )}
-              <p className="text-[11px] text-muted-foreground font-mono">
+              <p className="text-[11px] text-muted-foreground font-mono truncate">
                 {formattedSummary?.debtorsCount} clientes con saldo pendiente
               </p>
             </div>
@@ -1424,17 +1490,17 @@ export default function ReportsPage() {
         </Card>
 
         <Card className="rounded-2xl border-border/70 shadow-sm bg-card hover:border-blue-500/40 transition-all">
-          <CardContent className="p-4 flex items-center justify-between">
-            <div className="space-y-1">
+          <CardContent className="p-4 flex items-center justify-between gap-2">
+            <div className="space-y-1 min-w-0 flex-1">
               <p className="text-xs font-medium text-muted-foreground">Existencia en Bodegas</p>
               {loading ? (
                 <Skeleton className="h-7 w-28" />
               ) : (
-                <p className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
+                <p className="text-lg sm:text-xl xl:text-2xl font-bold tracking-tight text-foreground truncate">
                   {formattedSummary?.totalUnitsInStock} <span className="text-xs font-normal text-muted-foreground">unidades</span>
                 </p>
               )}
-              <p className="text-[11px] text-muted-foreground font-mono">
+              <p className="text-[11px] text-muted-foreground font-mono truncate">
                 {formattedSummary?.totalCatalogProducts} artículos en catálogo
               </p>
             </div>
@@ -1445,17 +1511,17 @@ export default function ReportsPage() {
         </Card>
 
         <Card className="rounded-2xl border-border/70 shadow-sm bg-card hover:border-purple-500/40 transition-all">
-          <CardContent className="p-4 flex items-center justify-between">
-            <div className="space-y-1">
+          <CardContent className="p-4 flex items-center justify-between gap-2">
+            <div className="space-y-1 min-w-0 flex-1">
               <p className="text-xs font-medium text-muted-foreground">Total Compras</p>
               {loading ? (
                 <Skeleton className="h-7 w-28" />
               ) : (
-                <p className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
+                <p className="text-lg sm:text-xl xl:text-2xl font-bold tracking-tight text-foreground truncate">
                   {formattedSummary?.totalPurchases}
                 </p>
               )}
-              <p className="text-[11px] text-muted-foreground font-mono">
+              <p className="text-[11px] text-muted-foreground font-mono truncate">
                 {formattedSummary?.purchaseCount} comprobantes a proveedores
               </p>
             </div>
@@ -1472,6 +1538,10 @@ export default function ReportsPage() {
           <TabsTrigger value="resumen" className="rounded-xl px-3.5 py-2 text-xs sm:text-sm font-semibold flex items-center gap-1.5">
             <TrendingUp className="h-4 w-4" />
             <span>Ventas y Resumen</span>
+          </TabsTrigger>
+          <TabsTrigger value="sucursales" className="rounded-xl px-3.5 py-2 text-xs sm:text-sm font-semibold flex items-center gap-1.5">
+            <Store className="h-4 w-4" />
+            <span>Sucursales</span>
           </TabsTrigger>
           <TabsTrigger value="familias" className="rounded-xl px-3.5 py-2 text-xs sm:text-sm font-semibold flex items-center gap-1.5">
             <Layers className="h-4 w-4" />
@@ -1609,6 +1679,144 @@ export default function ReportsPage() {
               </CardContent>
             </Card>
           </div>
+        </TabsContent>
+
+        {/* ================= PESTAÑA: COMPARATIVA Y ESTADÍSTICAS POR SUCURSAL ================= */}
+        <TabsContent value="sucursales" className="space-y-4 mt-0">
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-4 rounded-2xl bg-card border border-border/70 shadow-xs">
+            <div>
+              <h2 className="text-base sm:text-lg font-bold font-headline text-foreground flex items-center gap-2">
+                <Store className="h-5 w-5 text-primary" />
+                Estadísticas y Comparativa por Sucursales
+              </h2>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Métricas segregadas e independientes para Casa Matriz y Sucursal 2 (Sujchay) en el período seleccionado.
+              </p>
+            </div>
+            {selectedBranch !== 'all' && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => handleBranchChange('all')}
+                className="text-xs font-semibold rounded-xl gap-1.5 border-primary/40 text-primary hover:bg-primary/5"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                <span>Restablecer a Todas las Sucursales</span>
+              </Button>
+            )}
+          </div>
+
+          {/* Tarjetas de Desempeño por Sucursal */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {(data?.branchComparison || []).map((b) => {
+              const isSelected = selectedBranch === b.id;
+              return (
+                <Card 
+                  key={b.id} 
+                  className={cn(
+                    "rounded-2xl border transition-all shadow-sm",
+                    isSelected 
+                      ? "border-primary ring-2 ring-primary/20 bg-primary/[0.02]" 
+                      : "border-border/70 hover:border-primary/40 bg-card"
+                  )}
+                >
+                  <CardHeader className="pb-3 flex flex-row items-start justify-between">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <Badge variant={b.isMain ? "default" : "secondary"} className="text-[10px] font-bold">
+                          {b.code}
+                        </Badge>
+                        <CardTitle className="text-base font-bold font-headline">
+                          {b.name}
+                        </CardTitle>
+                      </div>
+                      <CardDescription className="text-xs mt-1">
+                        {b.isMain ? 'Sede Central y Almacén General' : 'Sucursal Satélite y Mostrador'}
+                      </CardDescription>
+                    </div>
+                    <Badge variant="outline" className="font-mono text-xs font-bold text-primary bg-primary/5 border-primary/30">
+                      {b.percentage}% de ventas
+                    </Badge>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <div className="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-muted/40 text-xs">
+                      <div>
+                        <span className="text-muted-foreground block text-[11px]">Facturación</span>
+                        <span className="text-base font-bold text-foreground font-mono">
+                          Q{b.totalSales.toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground block text-[11px]">Facturas Emitidas</span>
+                        <span className="text-base font-bold text-foreground font-mono">
+                          {b.invoiceCount.toLocaleString('es-GT')}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground block text-[11px]">Ticket Promedio</span>
+                        <span className="text-sm font-semibold text-foreground font-mono">
+                          Q{b.averageTicket.toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground block text-[11px]">Contado vs Crédito</span>
+                        <span className="text-sm font-semibold text-foreground font-mono">
+                          {b.creditSales > 0 
+                            ? `Q${b.cashSales.toLocaleString('es-GT', { maximumFractionDigits: 0 })} / Q${b.creditSales.toLocaleString('es-GT', { maximumFractionDigits: 0 })}` 
+                            : '100% Contado'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-1">
+                      <span className="text-xs text-muted-foreground">
+                        {isSelected ? '✓ Filtrando esta sucursal en todo el sistema' : 'Ver reportes exclusivos de esta sede:'}
+                      </span>
+                      <Button
+                        size="sm"
+                        variant={isSelected ? "secondary" : "default"}
+                        onClick={() => handleBranchChange(isSelected ? 'all' : b.id)}
+                        className="text-xs font-semibold rounded-xl"
+                      >
+                        {isSelected ? 'Ver Todas' : 'Filtrar Sucursal'}
+                      </Button>
+                    </div>
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
+
+          {/* Gráfico comparativo de barras entre sucursales */}
+          <Card className="rounded-2xl border-border/70 shadow-sm bg-card">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base font-headline">Comparativa Visual de Ventas por Sucursal</CardTitle>
+              <CardDescription className="text-xs">
+                Contraste de ingresos totales (Q) por sede comercial en el período seleccionado.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="h-[280px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={data?.branchComparison || []} margin={{ top: 10, right: 20, left: 20, bottom: 20 }}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} opacity={0.2} />
+                    <XAxis dataKey="name" tick={{ fontSize: 11 }} tickLine={false} />
+                    <YAxis 
+                      tick={{ fontSize: 11 }} 
+                      tickLine={false} 
+                      axisLine={false} 
+                      tickFormatter={(val) => `Q${(val / 1000000).toFixed(1)}M`} 
+                    />
+                    <RechartsTooltip 
+                      formatter={(val: any) => [`Q${Number(val).toLocaleString('es-GT', { minimumFractionDigits: 2 })}`, 'Ventas Totales']}
+                      contentStyle={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)', borderRadius: '12px' }}
+                    />
+                    <Bar dataKey="totalSales" fill="#F25C3B" radius={[8, 8, 0, 0]} barSize={55} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </CardContent>
+          </Card>
         </TabsContent>
 
         {/* ================= PESTAÑA 2: COMPARATIVA ENTRE FAMILIAS ================= */}

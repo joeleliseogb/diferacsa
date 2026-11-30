@@ -13,10 +13,17 @@ export interface ReceiptData {
   branchInfo?: Branch;
   invoiceId: string;
   paymentMethod: string; // "Efectivo", "Crédito", "Pendiente"
+  felData?: {
+    authNumber?: string;
+    batch?: string;
+    serial?: string;
+    enrolledTimeStamp?: string;
+    establishmentNumber?: number;
+  };
 }
 
 
-export const PrintableReceipt = ({ cart, total, customer, companyInfo, branchInfo, invoiceId, paymentMethod }: ReceiptData) => {
+export const PrintableReceipt = ({ cart, total, customer, companyInfo, branchInfo, invoiceId, paymentMethod, felData }: ReceiptData) => {
   if (!companyInfo) {
     return null;
   }
@@ -79,6 +86,20 @@ export const PrintableReceipt = ({ cart, total, customer, companyInfo, branchInf
          <div className="mt-2 text-sm">
             <p>Forma de Pago: {paymentMethod}</p>
         </div>
+
+        {felData?.authNumber && (
+          <div className="my-2 border-t border-b border-dashed border-black py-1.5 text-center text-xs">
+            <p className="font-bold text-[11px] tracking-wider">DOCUMENTO TRIBUTARIO ELECTRÓNICO (FEL)</p>
+            <p className="font-semibold text-[10px] break-all mt-0.5">UUID: {felData.authNumber}</p>
+            <div className="flex justify-between text-[10px] font-mono mt-0.5 px-1">
+              <span>SERIE: {felData.batch || 'FACA'}</span>
+              <span>NO: {felData.serial || '1'}</span>
+            </div>
+            <p className="text-[10px] mt-0.5">ESTABLECIMIENTO SAT: {felData.establishmentNumber || branchInfo?.establishmentNumber || 1}</p>
+            <p className="text-[9px] text-gray-700">CERTIFICADOR: DIGIFACT GUATEMALA, S.A.</p>
+            <p className="text-[9px] text-gray-700">FECHA/HORA: {felData.enrolledTimeStamp ? new Date(felData.enrolledTimeStamp).toLocaleString('es-GT') : now.toLocaleString('es-GT')}</p>
+          </div>
+        )}
         <div className="text-center mt-2">
             <p className="text-base font-bold">¡Gracias por su compra!</p>
             {showPaymentDetails ? (

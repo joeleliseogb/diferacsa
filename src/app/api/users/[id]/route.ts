@@ -26,6 +26,11 @@ export async function GET(
       branchName: u.branch?.name || 'Casa Matriz',
       pin: u.pin,
       password: u.password,
+      baseSalary: u.baseSalary ?? 3650.00,
+      bonusIncentive: u.bonusIncentive ?? 250.00,
+      commissionRate: u.commissionRate ?? 1.5,
+      commissionType: u.commissionType ?? 'sales_total',
+      hiringDate: u.hiringDate ? u.hiringDate.toISOString().split('T')[0] : (u.createdAt ? u.createdAt.toISOString().split('T')[0] : '2024-01-01'),
     });
   } catch (error) {
     console.error('Error in GET /api/users/[id]:', error);
@@ -52,6 +57,11 @@ export async function PUT(
         email,
         pin: body.pin || '1234',
         password: body.password || 'admin',
+        baseSalary: body.baseSalary !== undefined ? Number(body.baseSalary) : undefined,
+        bonusIncentive: body.bonusIncentive !== undefined ? Number(body.bonusIncentive) : undefined,
+        commissionRate: body.commissionRate !== undefined ? Number(body.commissionRate) : undefined,
+        commissionType: body.commissionType || undefined,
+        hiringDate: body.hiringDate ? new Date(body.hiringDate) : undefined,
       },
       create: {
         id,
@@ -62,6 +72,11 @@ export async function PUT(
         branchId: body.branchId || 'branch-matriz',
         pin: body.pin || '1234',
         password: body.password || 'admin',
+        baseSalary: body.baseSalary !== undefined ? Number(body.baseSalary) : 3650.00,
+        bonusIncentive: body.bonusIncentive !== undefined ? Number(body.bonusIncentive) : 250.00,
+        commissionRate: body.commissionRate !== undefined ? Number(body.commissionRate) : 1.5,
+        commissionType: body.commissionType || 'sales_total',
+        hiringDate: body.hiringDate ? new Date(body.hiringDate) : new Date(),
       },
     });
 

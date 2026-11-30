@@ -36,6 +36,7 @@ import { NotificationsPanel } from '@/components/notifications-panel';
 import { GlobalSearch } from '@/components/global-search';
 import { SyncStatusIndicator } from '@/components/sync-status-indicator';
 import { useAuth } from '@/context/auth-context';
+import { saveUserWorkLocation } from '@/lib/user-work-location';
 
 /**
  * Layout principal fiel a la estructura de theme.jpeg:
@@ -55,6 +56,13 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       router.push('/login');
     }
   }, [loading, user, router]);
+
+  // Guardar automáticamente el último lugar donde el usuario dejó su trabajo
+  useEffect(() => {
+    if (user?.id && pathname && !pathname.startsWith('/login') && !pathname.startsWith('/api')) {
+      saveUserWorkLocation(user.id, pathname, getPageTitle());
+    }
+  }, [user?.id, pathname]);
 
   // Si está cargando o no autenticado, mostrar pantalla limpia de espera
   if (loading || !user) {

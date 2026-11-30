@@ -10,6 +10,8 @@ import { loadStore, saveStore } from './local-store';
 import { cancelStockSale, sellStock } from "./product-service";
 import { addCashRegisterMovement } from "./cash-register-service";
 import { formatLocalDateTime } from "./date-utils";
+import { logAuditEvent } from "./audit-service";
+import { certifyInvoiceWithDigifact, cancelInvoiceWithDigifact, type DigifactCertifyResult } from "./digifact-service";
 
 // --- IN-MEMORY DATA STORE ---
 const CUSTOMERS_STORE_KEY = 'customers';
@@ -673,7 +675,12 @@ export async function getAllInvoices(): Promise<InvoiceWithCustomerAndBalance[]>
   return Array.from(invoiceMap.values());
 }
 
-export async function certifyInvoice(customerId: string, invoiceId: string): Promise<void> {
+export async function certifyInvoice(
+  customerId: string,
+  invoiceId: string,
+  branchIdOrName?: string,
+  userContext?: { userId?: string; userName?: string; userRole?: string; branchId?: string; branchName?: string }
+): Promise<DigifactCertifyResult> {
     await ensureDataIsSeeded();
     
     let customer: Customer | undefined;
@@ -709,8 +716,22 @@ export async function certifyInvoice(customerId: string, invoiceId: string): Pro
         throw new Error(`La factura ${invoiceId} está anulada y no se puede certificar.`);
     }
 
-    target.certifiedAt = new Date().toISOString();
-    target.felUuid = target.felUuid || `SAT-${Math.random().toString(36).substring(2, 6).toUpperCase()}-${Date.now().toString(36).toUpperCase()}`;
+    const branchToUse = branchIdOrName || target.branchId || 'branch-matriz';
+
+    // Invocar certificación oficial de Digifact (SAT Guatemala)
+    const certResult = await certifyInvoiceWithDigifact(target, customer, branchToUse);
+
+    if (!certResult.success && certResult.errorMessage) {
+      throw new Error(certResult.errorMessage);
+    }
+
+    target.certifiedAt = certResult.enrolledTimeStamp || new Date().toISOString();
+    target.felUuid = certResult.authNumber || `SAT-${Math.random().toString(36).substring(2, 6).toUpperCase()}-${Date.now().toString(36).toUpperCase()}`;
+    target.felSeries = certResult.batch;
+    target.felNumber = certResult.serial;
+    target.felEstablishment = certResult.establishmentNumber;
+    if (certResult.pdfBase64) target.felPdfBase64 = certResult.pdfBase64;
+    if (certResult.xmlBase64) target.felXmlBase64 = certResult.xmlBase64;
 
     // Si aún no estaba pagada, marcarla como Certificado
     if (target.status !== 'Pagado' && target.status !== 'Pago Parcial') {
@@ -719,6 +740,30 @@ export async function certifyInvoice(customerId: string, invoiceId: string): Pro
     
     customer.purchaseHistory[invoiceIndex] = target;
     await saveCustomer(customer);
+
+    // Registro inmutable en Bitácora de Auditoría
+    try {
+      await logAuditEvent({
+          userId: userContext?.userId || null,
+          userName: userContext?.userName || 'Cajero / Facturación',
+          userRole: userContext?.userRole || 'Facturación',
+          branchId: target.branchId || branchToUse,
+          branchName: (target.branchId || branchToUse) === 'branch-sucursal-2' ? 'Sucursal 2 (Sujchay)' : 'Casa Matriz',
+          module: 'Facturación',
+          action: 'CERTIFICAR_FEL',
+          severity: 'INFO',
+          description: `Factura ${target.invoice} certificada con Digifact SAT. UUID: ${target.felUuid}, Serie: ${target.felSeries || 'N/A'}, Correlativo: ${target.felNumber || 'N/A'}, Establecimiento SAT: ${target.felEstablishment || 1}.`,
+          metadata: JSON.stringify({
+            invoice: target.invoice,
+            felUuid: target.felUuid,
+            series: target.felSeries,
+            serial: target.felNumber,
+            establishment: target.felEstablishment,
+          }),
+      });
+    } catch {}
+
+    return certResult;
 }
 
 export async function cancelInvoice(invoice: InvoiceWithCustomerAndBalance): Promise<void> {
@@ -774,6 +819,194 @@ export async function cancelInvoice(invoice: InvoiceWithCustomerAndBalance): Pro
     }
     
     await saveCustomer(customer);
+
+    // Registro inmutable en Bitácora de Auditoría
+    await logAuditEvent({
+        userId: null,
+        userName: 'Usuario de Facturación',
+        userRole: 'Facturación / Caja',
+        branchId: storedInvoice.branchId,
+        branchName: storedInvoice.branchId === 'branch-sucursal-2' ? 'Sucursal 2 (Sujchay)' : 'Casa Matriz',
+        terminalId: storedInvoice.terminalId || null,
+        terminalName: storedInvoice.terminalId ? `Terminal ${storedInvoice.terminalId}` : 'Caja Principal',
+        deviceId: 'WS-POS-LOCAL',
+        module: 'Facturación',
+        action: 'FACTURA_ANULADA',
+        severity: 'CRITICAL',
+        description: `Factura ${storedInvoice.invoice} anulada en el sistema. Stock devuelto a bodega (${warehouseId}). Total revertido: Q${invoiceTotal.toFixed(2)}.`,
+        metadata: JSON.stringify({
+            invoiceNumber: storedInvoice.invoice,
+            customerId: customer.id,
+            customerName: customer.name,
+            total: invoiceTotal,
+            effectivePaid,
+            outstanding,
+            originalStatus,
+        }),
+    });
+}
+
+export interface InvoiceDiffEntry {
+    field: string;
+    label: string;
+    before: any;
+    after: any;
+}
+
+export interface ModifyInvoicePayload {
+    status?: string;
+    dueDate?: string;
+    notes?: string;
+    total?: string;
+    sellerName?: string;
+}
+
+export interface ModifyInvoiceUserContext {
+    userId?: string;
+    userName: string;
+    userRole: string;
+    branchId?: string;
+    branchName?: string;
+    terminalId?: string;
+    deviceId?: string;
+    supervisor?: string;
+}
+
+export async function modifyInvoice(
+    customerId: string,
+    invoiceNumber: string,
+    updates: ModifyInvoicePayload,
+    reason: string,
+    userContext: ModifyInvoiceUserContext
+): Promise<{ success: boolean; invoice: Purchase; diff: InvoiceDiffEntry[] }> {
+    await ensureDataIsSeeded();
+
+    let customer = await getCustomer(customerId);
+    let invoiceIndex = customer?.purchaseHistory?.findIndex(p => p.invoice === invoiceNumber) ?? -1;
+
+    if (!customer || invoiceIndex === -1) {
+        for (const c of memoryCustomers) {
+            const idx = (c.purchaseHistory || []).findIndex(p => p.invoice === invoiceNumber);
+            if (idx !== -1) {
+                customer = c;
+                invoiceIndex = idx;
+                break;
+            }
+        }
+    }
+
+    if (!customer || invoiceIndex === -1) {
+        throw new Error(`No se encontró la factura ${invoiceNumber} en el historial de clientes.`);
+    }
+
+    const storedInvoice = customer.purchaseHistory[invoiceIndex];
+
+    const previousState = {
+        status: storedInvoice.status,
+        dueDate: storedInvoice.dueDate || 'N/A',
+        notes: storedInvoice.notes || 'N/A',
+        total: storedInvoice.total,
+        sellerName: storedInvoice.sellerName || 'N/A',
+    };
+
+    const diff: InvoiceDiffEntry[] = [];
+
+    if (updates.status !== undefined && updates.status !== storedInvoice.status) {
+        diff.push({
+            field: 'status',
+            label: 'Estado de la Factura',
+            before: storedInvoice.status,
+            after: updates.status,
+        });
+    }
+
+    if (updates.dueDate !== undefined && updates.dueDate !== (storedInvoice.dueDate || '')) {
+        diff.push({
+            field: 'dueDate',
+            label: 'Fecha de Vencimiento',
+            before: storedInvoice.dueDate || 'Sin fecha',
+            after: updates.dueDate || 'Sin fecha',
+        });
+    }
+
+    if (updates.notes !== undefined && updates.notes !== (storedInvoice.notes || '')) {
+        diff.push({
+            field: 'notes',
+            label: 'Notas / Observaciones',
+            before: storedInvoice.notes || 'Sin notas',
+            after: updates.notes || 'Sin notas',
+        });
+    }
+
+    if (updates.total !== undefined && updates.total !== storedInvoice.total) {
+        diff.push({
+            field: 'total',
+            label: 'Importe Total',
+            before: storedInvoice.total,
+            after: updates.total,
+        });
+    }
+
+    if (updates.sellerName !== undefined && updates.sellerName !== (storedInvoice.sellerName || '')) {
+        diff.push({
+            field: 'sellerName',
+            label: 'Vendedor Responsable',
+            before: storedInvoice.sellerName || 'N/A',
+            after: updates.sellerName || 'N/A',
+        });
+    }
+
+    if (diff.length === 0) {
+        return { success: false, invoice: storedInvoice, diff: [] };
+    }
+
+    // Aplicar modificaciones
+    if (updates.status !== undefined) storedInvoice.status = updates.status as any;
+    if (updates.dueDate !== undefined) storedInvoice.dueDate = updates.dueDate;
+    if (updates.notes !== undefined) storedInvoice.notes = updates.notes;
+    if (updates.total !== undefined) storedInvoice.total = updates.total;
+    if (updates.sellerName !== undefined) storedInvoice.sellerName = updates.sellerName;
+
+    customer.purchaseHistory[invoiceIndex] = storedInvoice;
+    await saveCustomer(customer);
+
+    const newState = {
+        status: storedInvoice.status,
+        dueDate: storedInvoice.dueDate || 'N/A',
+        notes: storedInvoice.notes || 'N/A',
+        total: storedInvoice.total,
+        sellerName: storedInvoice.sellerName || 'N/A',
+    };
+
+    const summaryDiff = diff.map(d => `${d.label}: de "${d.before}" a "${d.after}"`).join(' | ');
+
+    await logAuditEvent({
+        userId: userContext.userId || null,
+        userName: userContext.userName,
+        userRole: userContext.userRole,
+        branchId: userContext.branchId || storedInvoice.branchId || null,
+        branchName: userContext.branchName || (storedInvoice.branchId === 'branch-sucursal-2' ? 'Sucursal 2 (Sujchay)' : 'Casa Matriz'),
+        terminalId: userContext.terminalId || storedInvoice.terminalId || null,
+        terminalName: userContext.terminalId ? `Terminal ${userContext.terminalId}` : 'Puesto de Facturación',
+        deviceId: userContext.deviceId || 'WS-POS-LOCAL',
+        module: 'Facturación',
+        action: 'FACTURA_MODIFICADA',
+        severity: 'CRITICAL',
+        description: `Factura ${invoiceNumber} modificada por ${userContext.userName}. ${summaryDiff}. Motivo: ${reason}`,
+        authorizedBy: userContext.supervisor || null,
+        metadata: JSON.stringify({
+            invoiceNumber,
+            customerId: customer.id,
+            customerName: customer.name,
+            reason,
+            previousState,
+            newState,
+            diff,
+            authorizedBy: userContext.supervisor || null,
+        }),
+    });
+
+    return { success: true, invoice: storedInvoice, diff };
 }
 
 export async function registerPayment(customerId: string, invoiceId: string, paymentAmount: number, paymentMethod: string, documentNumber?: string): Promise<void> {

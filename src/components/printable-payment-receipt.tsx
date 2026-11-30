@@ -27,6 +27,13 @@ export interface ReceiptData {
     format?: 'ticket_80mm' | 'standard_pdf';
     cashierName?: string;
     terminalName?: string;
+    felData?: {
+        authNumber?: string;
+        batch?: string;
+        serial?: string;
+        enrolledTimeStamp?: string;
+        establishmentNumber?: number;
+    };
 }
 
 export const PrintablePaymentReceipt = ({ 
@@ -39,7 +46,8 @@ export const PrintablePaymentReceipt = ({
     balance,
     format = 'ticket_80mm',
     cashierName,
-    terminalName
+    terminalName,
+    felData
 }: ReceiptData) => {
   if (!companyInfo) {
     return null;
@@ -143,6 +151,21 @@ export const PrintablePaymentReceipt = ({
         </div>
 
         <div className="border-t border-dashed border-black my-2" />
+
+        {/* Datos Oficiales de Certificación FEL (SAT) */}
+        {felData?.authNumber && (
+          <div className="my-2 border border-dashed border-gray-400 p-2 text-center text-[10px] space-y-0.5 bg-gray-50/50">
+            <p className="font-bold text-[11px] uppercase tracking-wide">*** FACTURA ELECTRÓNICA FEL ***</p>
+            <p className="font-bold break-all text-[9px] text-gray-800">UUID: {felData.authNumber}</p>
+            <div className="flex justify-between font-mono text-[10px] pt-0.5">
+              <span>SERIE: {felData.batch || 'FACA'}</span>
+              <span>NO: {felData.serial || '1'}</span>
+            </div>
+            <p className="text-[10px]">ESTABLECIMIENTO SAT: {felData.establishmentNumber || branchInfo?.establishmentNumber || 1}</p>
+            <p className="text-[9px] text-gray-600">CERTIFICADOR: DIGIFACT GUATEMALA (SAT)</p>
+            <p className="text-[9px] text-gray-600">FECHA CERT: {felData.enrolledTimeStamp ? new Date(felData.enrolledTimeStamp).toLocaleString('es-GT') : new Date().toLocaleString('es-GT')}</p>
+          </div>
+        )}
 
         {/* Saldo de Cuenta */}
         <div className="space-y-0.5 mb-3 text-[11px]">
@@ -284,6 +307,23 @@ export const PrintablePaymentReceipt = ({
             </tbody>
         </table>
       </div>
+
+      {/* Certificación SAT FEL para documento tamaño carta */}
+      {felData?.authNumber && (
+        <div className="mt-4 p-4 border border-emerald-300 bg-emerald-50/40 rounded-md text-xs">
+          <div className="flex justify-between items-center mb-1">
+            <span className="font-bold text-emerald-900 text-sm">CERTIFICACIÓN FEL SAT (DIGIFACT)</span>
+            <span className="text-xs text-emerald-700">Establecimiento SAT No. {felData.establishmentNumber || branchInfo?.establishmentNumber || 1}</span>
+          </div>
+          <p className="font-mono text-gray-800"><span className="font-semibold text-gray-600">No. Autorización (UUID):</span> {felData.authNumber}</p>
+          <div className="flex gap-8 font-mono text-gray-800 mt-1">
+            <p><span className="font-semibold text-gray-600">Serie:</span> {felData.batch || 'FACA'}</p>
+            <p><span className="font-semibold text-gray-600">Número Correlativo:</span> {felData.serial || '1'}</p>
+            <p><span className="font-semibold text-gray-600">Fecha Certificación:</span> {felData.enrolledTimeStamp ? new Date(felData.enrolledTimeStamp).toLocaleString('es-GT') : new Date().toLocaleString('es-GT')}</p>
+          </div>
+          <p className="text-[11px] text-gray-500 mt-1">Certificado por Digifact Servicios, S.A. Nit: 54891191 como Certificador Autorizado SAT DTE.</p>
+        </div>
+      )}
         
       <div className="mt-20 grid grid-cols-2 gap-16">
           <div className="text-center border-t border-black pt-2">

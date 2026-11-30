@@ -244,17 +244,22 @@ model StockTransfer {
 // ----------------------------------------------------
 
 model User {
-  id        String   @id
-  username  String   @unique
-  name      String
-  email     String   @unique
-  role      String   // "Admin", "Gerente General", "Gerente de Ventas", "Vendedor", "Contable", "Digitador de Compras", "Bodeguero"
-  branchId  String   @default("branch-matriz")
-  branch    Branch   @relation(fields: [branchId], references: [id])
-  pin       String   @default("1234")
-  password  String   @default("admin")
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id             String    @id
+  username       String    @unique
+  name           String
+  email          String    @unique
+  role           String    // "Admin", "Gerente General", "Gerente de Ventas", "Vendedor", "Contable", "Digitador de Compras", "Bodeguero"
+  branchId       String    @default("branch-matriz")
+  branch         Branch    @relation(fields: [branchId], references: [id])
+  pin            String    @default("1234")
+  password       String    @default("admin")
+  baseSalary     Float?    @default(3650.00) // Sueldo Ordinario (Q)
+  bonusIncentive Float?    @default(250.00)  // Bonificación Incentivo Ley D. 78-89 (Q)
+  commissionRate Float?    @default(1.5)     // % Comisión de ventas (ej: 1.5% o 2.0%)
+  commissionType String?   @default("sales_total") // "sales_total" o "gross_margin"
+  hiringDate     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
   @@index([branchId])
 }
@@ -390,5 +395,34 @@ model SyncCheckpoint {
   totalReceived  Int       @default(0)
   status         String    @default("IDLE") // "IDLE", "SYNCING", "ERROR"
   updatedAt      DateTime  @updatedAt
+}
+
+// ----------------------------------------------------
+// 11. BITÁCORA Y REGISTRO DETALLADO DE AUDITORÍA
+// ----------------------------------------------------
+
+model AuditLog {
+  id           String    @id @default(uuid())
+  timestamp    DateTime  @default(now())
+  userId       String?
+  userName     String
+  userRole     String
+  branchId     String?   @default("branch-matriz")
+  branchName   String?   @default("Casa Matriz")
+  terminalId   String?
+  terminalName String?
+  deviceId     String?
+  module       String    // "TPV", "Caja", "Facturación", "Inventario", "Crédito", "Seguridad", "Configuración"
+  action       String    // "VENTA_EMITIDA", "VENTA_APARCADA", "VENTA_RETOMADA", "FACTURA_ANULADA", "PRECIO_MODIFICADO", "CREDITO_AUTORIZADO", etc.
+  severity     String    @default("INFO") // "INFO", "WARNING", "CRITICAL", "SECURITY"
+  description  String
+  metadata     String?   // JSON serializado
+  authorizedBy String?   // Supervisor que autorizó con PIN si fue una excepción
+
+  @@index([timestamp])
+  @@index([userId])
+  @@index([branchId])
+  @@index([module])
+  @@index([severity])
 }
 

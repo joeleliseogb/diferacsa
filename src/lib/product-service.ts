@@ -34,24 +34,56 @@ const TRANSFERS_KEY = 'transfers';
 let memoryProducts: Product[] = loadStore<Product[]>(PRODUCTS_KEY, initialProducts);
 let memoryTransfers: StockTransfer[] = loadStore<StockTransfer[]>(TRANSFERS_KEY, []);
 
-const persistProducts = () => saveStore(PRODUCTS_KEY, memoryProducts);
+// Índice rápido O(1) en memoria RAM para consultas instantáneas (<0.1ms)
+const fastSkuIndexMap = new Map<string, number>();
+
+function rebuildFastSkuIndex(): void {
+    fastSkuIndexMap.clear();
+    for (let i = 0; i < memoryProducts.length; i++) {
+        const p = memoryProducts[i];
+        if (p.id) fastSkuIndexMap.set(p.id.toLowerCase(), i);
+        if (p.name) fastSkuIndexMap.set(p.name.trim().toLowerCase(), i);
+        if (p.codes) {
+            for (const c of p.codes) {
+                if (c.value) fastSkuIndexMap.set(c.value.toLowerCase(), i);
+            }
+        }
+    }
+}
+rebuildFastSkuIndex();
+
+const persistProducts = () => {
+    saveStore(PRODUCTS_KEY, memoryProducts);
+    rebuildFastSkuIndex();
+};
 const persistTransfers = () => saveStore(TRANSFERS_KEY, memoryTransfers);
 
 const ACTIVE_RESERVATION_STATUSES = ['Pendiente', 'Listo para Recoger', 'Esperando Surtido'];
 
 function findProductIndexBySku(sku: string): number {
     if (!sku) return -1;
-    // 1. Por SKU exacto
-    const bySku = memoryProducts.findIndex(p => p.codes && p.codes.some(c => c.type === 'SKU' && c.value === sku));
-    if (bySku !== -1) return bySku;
-    // 2. Por cualquier otro código (EAN, UPC...)
-    const byCode = memoryProducts.findIndex(p => p.codes && p.codes.some(c => c.value === sku));
-    if (byCode !== -1) return byCode;
-    // 3. Por ID del producto
-    const byId = memoryProducts.findIndex(p => p.id === sku);
-    if (byId !== -1) return byId;
-    // 4. Por nombre exacto (case-insensitive)
-    return memoryProducts.findIndex(p => p.name && p.name.trim().toLowerCase() === sku.trim().toLowerCase());
+    const lower = sku.trim().toLowerCase();
+    const cachedIdx = fastSkuIndexMap.get(lower);
+    if (cachedIdx !== undefined && cachedIdx < memoryProducts.length) {
+        return cachedIdx;
+    }
+    // Búsqueda de respaldo si hubo mutaciones recientes
+    const bySku = memoryProducts.findIndex(p => p.codes && p.codes.some(c => c.value?.toLowerCase() === lower));
+    if (bySku !== -1) {
+        fastSkuIndexMap.set(lower, bySku);
+        return bySku;
+    }
+    const byId = memoryProducts.findIndex(p => p.id?.toLowerCase() === lower);
+    if (byId !== -1) {
+        fastSkuIndexMap.set(lower, byId);
+        return byId;
+    }
+    const byName = memoryProducts.findIndex(p => p.name && p.name.trim().toLowerCase() === lower);
+    if (byName !== -1) {
+        fastSkuIndexMap.set(lower, byName);
+        return byName;
+    }
+    return -1;
 }
 
 export async function ensureProductInMemory(skuOrId: string, fallbackProduct?: Product): Promise<number> {

@@ -44,6 +44,11 @@ export interface Purchase {
   sellerId?: string;
   certifiedAt?: string;
   felUuid?: string;
+  felSeries?: string;
+  felNumber?: string;
+  felEstablishment?: number;
+  felPdfBase64?: string;
+  felXmlBase64?: string;
   /** Almacén del que se descontó el inventario (si difiere del id de sucursal). */
   warehouseId?: string;
 }

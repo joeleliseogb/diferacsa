@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/auth-context';
+import { getUserLastWorkLocation } from '@/lib/user-work-location';
 
 export default function Home() {
   const { user, loading } = useAuth();
@@ -11,7 +12,8 @@ export default function Home() {
   useEffect(() => {
     if (!loading) {
       if (user) {
-        router.replace('/dashboard');
+        const lastLoc = getUserLastWorkLocation(user.id);
+        router.replace(lastLoc?.path || '/dashboard');
       } else {
         router.replace('/login');
       }

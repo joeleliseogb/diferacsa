@@ -11,6 +11,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Lock, Mail, KeyRound, ArrowRight, ShieldCheck, UserCheck, Eye, EyeOff } from 'lucide-react';
 import { getUsers, type User } from '@/lib/user-service';
+import { getUserLastWorkLocation } from '@/lib/user-work-location';
 
 export default function LoginPage() {
   const { user, loginWithPassword, loginWithPin, loginAsDemoUser } = useAuth();
@@ -26,10 +27,11 @@ export default function LoginPage() {
   const [loadingAction, setLoadingAction] = useState(false);
   const [availableUsers, setAvailableUsers] = useState<User[]>([]);
 
-  // Si ya está logueado, redirigir al dashboard
+  // Si ya está logueado, redirigir al último lugar de trabajo o al dashboard
   useEffect(() => {
     if (user) {
-      router.replace('/dashboard');
+      const lastLoc = getUserLastWorkLocation(user.id);
+      router.replace(lastLoc?.path || '/dashboard');
     }
   }, [user, router]);
 

@@ -548,15 +548,25 @@ export default function PaginaCajero() {
 
     const manejarCertificarFactura = async (venta: InvoiceWithCustomerAndBalance) => {
         try {
-            await certifyInvoice(venta.customerId, venta.invoice);
+            const certResult = await certifyInvoice(
+                venta.customerId, 
+                venta.invoice, 
+                sucursalSeleccionada || venta.branchId,
+                {
+                    userId: user?.id,
+                    userName: user?.name || 'Cajero',
+                    userRole: user?.role || 'Caja',
+                    branchId: sucursalSeleccionada,
+                }
+            );
             toast({
-                title: "Factura Certificada ante SAT",
-                description: `Se emitió el DTE FEL para la factura ${venta.invoice} exitosamente.`,
+                title: "Factura Certificada ante SAT (Digifact FEL)",
+                description: `UUID: ${certResult.authNumber?.slice(0, 8)}... | Serie: ${certResult.batch} | No. ${certResult.serial} (Establecimiento No. ${certResult.establishmentNumber})`,
             });
             await cargarDependencias();
         } catch (error: any) {
             toast({
-                title: "Error al certificar",
+                title: "Error al certificar ante SAT",
                 description: error.message || "No se pudo certificar la factura.",
                 variant: "destructive"
             });
@@ -605,6 +615,15 @@ export default function PaginaCajero() {
             addresses: [],
         } as unknown as Customer;
 
+        // Si la factura ya está certificada, pasar datos SAT al recibo
+        const felInfo = facturaSeleccionada.felUuid ? {
+            authNumber: facturaSeleccionada.felUuid,
+            batch: facturaSeleccionada.felSeries,
+            serial: facturaSeleccionada.felNumber,
+            enrolledTimeStamp: facturaSeleccionada.certifiedAt,
+            establishmentNumber: facturaSeleccionada.felEstablishment || (branch?.id === 2 ? 2 : 1),
+        } : undefined;
+
         const newReceipt: ReceiptData = {
             type: 'customerPayment',
             payment: {
@@ -620,7 +639,8 @@ export default function PaginaCajero() {
             balance: {
                 previous: previousBalance,
                 new: newBalance,
-            }
+            },
+            felData: felInfo,
         };
 
         setReceiptData(newReceipt);
@@ -1434,8 +1454,11 @@ export default function PaginaCajero() {
                                                                                 <Badge className="bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1 w-fit text-[10px] py-0 px-1.5">
                                                                                     <CheckCircle2 className="h-3 w-3" /> Certificada FEL
                                                                                 </Badge>
-                                                                                <div className="font-mono text-[9px] text-muted-foreground truncate max-w-[110px]" title={v.felUuid || 'UUID SAT Oficial'}>
+                                                                                <div className="font-mono text-[9px] text-muted-foreground truncate max-w-[120px]" title={v.felUuid || 'UUID SAT Oficial'}>
                                                                                     {v.felUuid || 'SAT-DTE-CERT'}
+                                                                                </div>
+                                                                                <div className="text-[9px] text-emerald-700 dark:text-emerald-400 font-mono font-medium">
+                                                                                    Est. SAT: {v.felEstablishment || (v.branchId === 'branch-sucursal-2' ? 2 : 1)} {v.felSeries ? `(${v.felSeries})` : ''}
                                                                                 </div>
                                                                             </div>
                                                                         ) : (
@@ -1468,6 +1491,7 @@ export default function PaginaCajero() {
                                                                                         addresses: [],
                                                                                     } as unknown as Customer;
                                                                                     const branch = sucursales.find(s => s.id.toString() === sucursalSeleccionada);
+                                                                                    const estNum = v.felEstablishment || (v.branchId === 'branch-sucursal-2' || sucursalSeleccionada === 'branch-sucursal-2' ? 2 : 1);
                                                                                     setReceiptData({
                                                                                         type: 'customerPayment',
                                                                                         payment: {
@@ -1483,6 +1507,13 @@ export default function PaginaCajero() {
                                                                                         balance: {
                                                                                             previous: parseQ(v.total),
                                                                                             new: v.remaining
+                                                                                        },
+                                                                                        felData: {
+                                                                                            authNumber: v.felUuid,
+                                                                                            batch: v.felSeries || (estNum === 2 ? 'FACB' : 'FACA'),
+                                                                                            serial: v.felNumber || '1',
+                                                                                            enrolledTimeStamp: v.certifiedAt,
+                                                                                            establishmentNumber: estNum,
                                                                                         }
                                                                                     });
                                                                                     setIsReceiptPreviewOpen(true);

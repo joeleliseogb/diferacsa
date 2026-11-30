@@ -32,8 +32,16 @@ export const getQuote = (quoteId: string) => customerService.getQuote(quoteId);
 export const updateQuote = (customerId: string, updatedQuote: Quote) => customerService.updateQuote(customerId, updatedQuote);
 export const saveQuote = (customerId: string, quote: Quote) => customerService.saveQuote(customerId, quote);
 export const getAllInvoices = () => customerService.getAllInvoices();
-export const certifyInvoice = (customerId: string, invoiceId: string) => customerService.certifyInvoice(customerId, invoiceId);
+export const certifyInvoice = (customerId: string, invoiceId: string, branchIdOrName?: string, userContext?: any) => customerService.certifyInvoice(customerId, invoiceId, branchIdOrName, userContext);
+export * from './digifact-service';
 export const cancelInvoice = (invoice: customerService.InvoiceWithCustomerAndBalance) => customerService.cancelInvoice(invoice);
+export const modifyInvoice = (
+    customerId: string,
+    invoiceNumber: string,
+    updates: customerService.ModifyInvoicePayload,
+    reason: string,
+    userContext: customerService.ModifyInvoiceUserContext
+) => customerService.modifyInvoice(customerId, invoiceNumber, updates, reason, userContext);
 export const registerPayment = (customerId: string, invoiceId: string, paymentAmount: number, paymentMethod: string, documentNumber?: string) => customerService.registerPayment(customerId, invoiceId, paymentAmount, paymentMethod, documentNumber);
 export const registerBulkPayment = (customerId: string, totalPayment: number, paymentMethod: string, documentNumber?: string, strategy: 'fifo' | 'lifo' = 'fifo') => customerService.registerBulkPayment(customerId, totalPayment, paymentMethod, documentNumber, strategy);
 export const addDiscountVoucherToCustomer = (customerId: string, voucher: DiscountVoucher) => customerService.addDiscountVoucherToCustomer(customerId, voucher);
@@ -270,8 +278,11 @@ export {
 export type { ParkedSale, Movement, Closure } from './cash-register-service';
 
 
+// --- Audit Log Service ---
+export { getAuditLogs, logAuditEvent, type AuditLogEntry, type AuditLogFilters } from './audit-service';
+
 // Re-export types
-export { allTerminalTypes, terminalTypesCanSellDefault } from './settings-service';
+export { allTerminalTypes, terminalTypesCanSellDefault, calculateGuatemalaLaborBenefits, calculateSplitCommission } from './settings-service';
 export type * from './data';
 export type * from './product-data';
 export type * from './supplier-data';

@@ -34,6 +34,7 @@ import { UserRole } from '@/lib/user-service';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { cn } from '@/lib/utils';
+import { getDigifactConfig, saveDigifactConfig, type DigifactConfig } from '@/lib/digifact-service';
 
 
 /**
@@ -65,6 +66,11 @@ export default function SettingsPage() {
   const [editingDriver, setEditingDriver] = useState<Driver | null>(null);
   const [isDriverDialogOpen, setIsDriverDialogOpen] = useState(false);
   const [isPreviewReceiptSampleOpen, setIsPreviewReceiptSampleOpen] = useState(false);
+  
+  // Configuración de Facturación Electrónica Digifact FEL
+  const [digifactConfig, setDigifactConfig] = useState<DigifactConfig>(() => getDigifactConfig());
+  const [isTestingDigifact, setIsTestingDigifact] = useState(false);
+  const [testDigifactResult, setTestDigifactResult] = useState<string | null>(null);
   
   const [workstation, setWorkstation] = useState<WorkstationBinding>({
     deviceId: '',
@@ -178,6 +184,31 @@ export default function SettingsPage() {
     });
   };
 
+  const handleCommissionSettingsChange = (field: string, value: any) => {
+    setSettings(prev => {
+      if (!prev) return null;
+      return {
+        ...prev,
+        commissionSettings: {
+          ...(prev.commissionSettings || {
+            defaultCommissionRate: 1.5,
+            sharedSaleRule: 'split_70_30',
+            commissionBasis: 'total_sale',
+            creditSalesCommissionTiming: 'on_payment',
+            bonusIncentiveDefault: 250.00,
+            igssLaborRate: 4.83,
+            igssPatronalRate: 12.67,
+            bono14Rate: 8.333,
+            aguinaldoRate: 8.333,
+            vacationRate: 4.167,
+            indemnizacionRate: 9.722,
+          }),
+          [field]: value
+        }
+      };
+    });
+  };
+
   const handleSaveAllSettings = () => {
     if(settings) {
       saveSettings(settings);
@@ -219,14 +250,35 @@ export default function SettingsPage() {
   const handleBranchInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!editingBranch) return;
     const { name, value } = e.target;
-    setEditingBranch({ ...editingBranch, [name]: value });
+    setEditingBranch({ 
+      ...editingBranch, 
+      [name]: name === 'establishmentNumber' ? (parseInt(value, 10) || 1) : value 
+    });
   };
   const handleEditBranch = (branch: Branch) => {
-    setEditingBranch({ ...branch });
+    setEditingBranch({ 
+      ...branch,
+      establishmentNumber: branch.establishmentNumber ?? (branch.id === 2 ? 2 : 1),
+      invoiceSeries: branch.invoiceSeries || (branch.id === 2 ? 'FACB' : 'FACA'),
+      district: branch.district || 'Tacaná',
+      state: branch.state || 'San Marcos',
+      postalCode: branch.postalCode || '12001'
+    });
     setIsBranchDialogOpen(true);
   };
   const handleAddNewBranch = () => {
-    setEditingBranch({ id: Date.now(), name: '', address: '', logoUrl: '' });
+    const nextEstNum = (settings?.branches?.length || 0) + 1;
+    setEditingBranch({ 
+      id: Date.now(), 
+      name: '', 
+      address: '', 
+      logoUrl: '',
+      establishmentNumber: nextEstNum,
+      invoiceSeries: nextEstNum === 1 ? 'FACA' : `FAC${String.fromCharCode(64 + nextEstNum)}`,
+      district: 'Tacaná',
+      state: 'San Marcos',
+      postalCode: '12001'
+    });
     setIsBranchDialogOpen(true);
   };
   const handleSaveBranch = () => {
@@ -239,8 +291,86 @@ export default function SettingsPage() {
         updatedBranches = [...settings.branches, editingBranch];
     }
     setSettings(prev => prev ? { ...prev, branches: updatedBranches } : null);
+
+    // Sincronizar automáticamente con la configuración de Digifact FEL
+    const branchKey = String(editingBranch.id);
+    const estNum = editingBranch.establishmentNumber || (editingBranch.id === 2 ? 2 : 1);
+    const updatedFelBranches = {
+      ...digifactConfig.branches,
+      [branchKey]: {
+        establishmentNumber: estNum,
+        name: editingBranch.name,
+        address: editingBranch.address,
+        postalCode: editingBranch.postalCode || '12001',
+        district: editingBranch.district || 'Tacaná',
+        state: editingBranch.state || 'San Marcos',
+        invoiceSeries: editingBranch.invoiceSeries || (estNum === 2 ? 'FACB' : 'FACA'),
+      }
+    };
+    const updatedFelConfig = { ...digifactConfig, branches: updatedFelBranches };
+    setDigifactConfig(updatedFelConfig);
+    saveDigifactConfig(updatedFelConfig);
+
     setEditingBranch(null);
     setIsBranchDialogOpen(false);
+  };
+
+  // --- Handlers para Digifact FEL ---
+  const handleTestDigifactConnection = async () => {
+    setIsTestingDigifact(true);
+    setTestDigifactResult(null);
+    try {
+      const res = await fetch('/api/fel/certify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          taxId: digifactConfig.taxId,
+          username: digifactConfig.username,
+          password: digifactConfig.password,
+          environment: digifactConfig.environment,
+          branchConfig: {
+            establishmentNumber: 1,
+            name: 'TEST CASA MATRIZ',
+            address: '4A CALLE 3-15 ZONA 1',
+            invoiceSeries: 'FACA',
+          },
+          invoice: {
+            invoice: `TEST-${Date.now().toString().slice(-4)}`,
+            total: '10.00',
+            date: new Date().toISOString(),
+            products: [{ name: 'Prueba Conexión Digifact SAT', qty: 1, price: 10 }],
+          },
+          customer: { name: 'CONSUMIDOR FINAL', nit: 'CF' },
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setTestDigifactResult(`Conexión exitosa. UUID: ${data.authNumber?.slice(0, 8)}... | Serie: ${data.batch} | Est. SAT: ${data.establishmentNumber} (${data.isSimulated ? 'Modo Sandbox Activo' : 'API En Vivo'})`);
+        toast({
+          title: "Conexión FEL Exitosa",
+          description: `Servicio SAT / Digifact operativo para establecimiento No. ${data.establishmentNumber}.`,
+        });
+      } else {
+        setTestDigifactResult(`Error: ${data.error || 'No se pudo conectar'}`);
+        toast({
+          title: "Error de Conexión FEL",
+          description: data.error || 'Verifica las credenciales.',
+          variant: 'destructive',
+        });
+      }
+    } catch (err: any) {
+      setTestDigifactResult(`Error: ${err.message}`);
+    } finally {
+      setIsTestingDigifact(false);
+    }
+  };
+
+  const handleSaveDigifactConfig = () => {
+    saveDigifactConfig(digifactConfig);
+    toast({
+      title: "Configuración FEL Guardada",
+      description: "Parámetros de Digifact y asignación de sucursales actualizados correctamente.",
+    });
   };
   const handleBranchLogoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0] && editingBranch) {
@@ -1646,6 +1776,215 @@ export default function SettingsPage() {
         </CardFooter>
       </Card>
 
+      {/* Tarjeta de Políticas de Comisiones y Ventas Compartidas (Split Commission) */}
+      <Card>
+        <CardHeader>
+          <div className="flex items-center justify-between">
+            <div>
+              <CardTitle className="flex items-center gap-2">
+                <HandCoins className="h-5 w-5 text-amber-600" />
+                Políticas de Comisiones y Ventas Compartidas (Split Commission)
+              </CardTitle>
+              <CardDescription>
+                Define cómo se atribuyen y dividen las comisiones cuando una venta es iniciada por un vendedor en mostrador y cerrada/cobrada por otro en caja, así como los parámetros laborales de ley en Guatemala.
+              </CardDescription>
+            </div>
+            {!isAdmin && (
+              <div className="flex items-center gap-1.5 text-xs text-amber-600 bg-amber-50 dark:bg-amber-950/40 px-2.5 py-1 rounded-md border border-amber-200">
+                <Lock className="h-3.5 w-3.5" />
+                Solo lectura (Requiere rol Administrador)
+              </div>
+            )}
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-6">
+          {/* Bloque 1: Regla de Reparto en Ventas Compartidas */}
+          <div className="p-4 rounded-xl border bg-muted/20 space-y-4">
+            <div>
+              <Label className="text-sm font-bold text-foreground flex items-center gap-2">
+                <ArrowRightLeft className="h-4 w-4 text-primary" />
+                1. Regla de Reparto en Ventas Compartidas (Originador vs. Cerrador)
+              </Label>
+              <p className="text-xs text-muted-foreground mt-1">
+                Aplica cuando un asesor técnico en sala de ventas atiende y prepara la orden/ticket aparcado, y luego un cajero u otro vendedor retoma la venta y efectúa el cobro:
+              </p>
+            </div>
+
+            <RadioGroup
+              value={settings?.commissionSettings?.sharedSaleRule || 'split_70_30'}
+              onValueChange={(val) => handleCommissionSettingsChange('sharedSaleRule', val)}
+              disabled={!isAdmin}
+              className="grid grid-cols-1 md:grid-cols-2 gap-3"
+            >
+              <div className="flex items-start space-x-3 p-3 rounded-lg border bg-background hover:bg-muted/40 transition-colors">
+                <RadioGroupItem value="split_70_30" id="rule_split_70_30" className="mt-1" />
+                <Label htmlFor="rule_split_70_30" className="font-normal cursor-pointer space-y-1">
+                  <span className="font-semibold text-sm text-foreground flex items-center gap-1.5">
+                    Reparto 70% / 30%
+                    <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200">Recomendado Ferretero</Badge>
+                  </span>
+                  <p className="text-xs text-muted-foreground">
+                    70% de la comisión al Asesor Originador (por labor de venta y atención al cliente) y 30% al Cajero/Cerrador (por cobro y facturación).
+                  </p>
+                </Label>
+              </div>
+
+              <div className="flex items-start space-x-3 p-3 rounded-lg border bg-background hover:bg-muted/40 transition-colors">
+                <RadioGroupItem value="originator_100" id="rule_originator_100" className="mt-1" />
+                <Label htmlFor="rule_originator_100" className="font-normal cursor-pointer space-y-1">
+                  <span className="font-semibold text-sm text-foreground">100% al Asesor Originador</span>
+                  <p className="text-xs text-muted-foreground">
+                    Toda la comisión se le acredita al vendedor que cotizó y aparcó la venta. El personal de caja opera con salario ordinario fijo sin comisiones.
+                  </p>
+                </Label>
+              </div>
+
+              <div className="flex items-start space-x-3 p-3 rounded-lg border bg-background hover:bg-muted/40 transition-colors">
+                <RadioGroupItem value="equal_50_50" id="rule_equal_50_50" className="mt-1" />
+                <Label htmlFor="rule_equal_50_50" className="font-normal cursor-pointer space-y-1">
+                  <span className="font-semibold text-sm text-foreground">50% / 50% Equitativo</span>
+                  <p className="text-xs text-muted-foreground">
+                    La comisión se divide equitativamente a partes iguales (mitad para quien armó la cotización y mitad para quien cobró en caja).
+                  </p>
+                </Label>
+              </div>
+
+              <div className="flex items-start space-x-3 p-3 rounded-lg border bg-background hover:bg-muted/40 transition-colors">
+                <RadioGroupItem value="closer_100" id="rule_closer_100" className="mt-1" />
+                <Label htmlFor="rule_closer_100" className="font-normal cursor-pointer space-y-1">
+                  <span className="font-semibold text-sm text-foreground">100% al Cajero / Cerrador</span>
+                  <p className="text-xs text-muted-foreground">
+                    Toda la comisión se le acredita a quien certifica y cobra el documento en caja (útil cuando el mostrador es solo toma de pedido sin comisión).
+                  </p>
+                </Label>
+              </div>
+            </RadioGroup>
+          </div>
+
+          {/* Bloque 2: Base de Cálculo y Liquidación */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="p-4 rounded-xl border bg-muted/20 space-y-2">
+              <Label className="text-xs font-semibold">Base de Cálculo de Comisión</Label>
+              <Select
+                value={settings?.commissionSettings?.commissionBasis || 'total_sale'}
+                onValueChange={(val) => handleCommissionSettingsChange('commissionBasis', val)}
+                disabled={!isAdmin}
+              >
+                <SelectTrigger className="text-xs font-medium">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="total_sale">Sobre Venta Neta Total (sin IVA)</SelectItem>
+                  <SelectItem value="gross_margin">Sobre Margen Bruto de Utilidad</SelectItem>
+                </SelectContent>
+              </Select>
+              <p className="text-[11px] text-muted-foreground">
+                {settings?.commissionSettings?.commissionBasis === 'gross_margin'
+                  ? 'Calcula la comisión sobre la ganancia real (Precio Venta - Costo Unitario), incentivando productos de alto margen.'
+                  : 'Calcula el porcentaje directamente sobre el subtotal facturado sin impuestos.'}
+              </p>
+            </div>
+
+            <div className="p-4 rounded-xl border bg-muted/20 space-y-2">
+              <Label className="text-xs font-semibold">Ventas al Crédito ("Fiado")</Label>
+              <Select
+                value={settings?.commissionSettings?.creditSalesCommissionTiming || 'on_payment'}
+                onValueChange={(val) => handleCommissionSettingsChange('creditSalesCommissionTiming', val)}
+                disabled={!isAdmin}
+              >
+                <SelectTrigger className="text-xs font-medium">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="on_payment">Comisionar al Cobrar Abonos (Recomendado)</SelectItem>
+                  <SelectItem value="on_invoice">Comisionar al Emitir Factura</SelectItem>
+                </SelectContent>
+              </Select>
+              <p className="text-[11px] text-muted-foreground">
+                {settings?.commissionSettings?.creditSalesCommissionTiming === 'on_payment'
+                  ? 'Protege la liquidez: el vendedor recibe su comisión proporcional conforme el cliente abona su saldo en caja.'
+                  : 'La comisión se liquida íntegra al momento de emitir la factura de crédito.'}
+              </p>
+            </div>
+
+            <div className="p-4 rounded-xl border bg-muted/20 space-y-2">
+              <Label className="text-xs font-semibold">% Comisión Estándar de Ventas</Label>
+              <div className="flex items-center gap-2">
+                <Input
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  max="30"
+                  value={settings?.commissionSettings?.defaultCommissionRate ?? 1.5}
+                  onChange={(e) => handleCommissionSettingsChange('defaultCommissionRate', parseFloat(e.target.value) || 0)}
+                  disabled={!isAdmin}
+                  className="font-mono text-sm"
+                />
+                <span className="text-sm font-bold text-muted-foreground">%</span>
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Porcentaje estándar aplicado a los vendedores si no disponen de una tasa personalizada en su ficha.
+              </p>
+            </div>
+          </div>
+
+          {/* Bloque 3: Parámetros de Prestaciones Laborales de Guatemala */}
+          <div className="p-4 rounded-xl border bg-slate-50 dark:bg-slate-900/40 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-bold text-foreground flex items-center gap-2">
+                <Banknote className="h-4 w-4 text-emerald-600" />
+                Legislación Laboral y Prestaciones de Ley (Guatemala)
+              </span>
+              <Badge variant="outline" className="text-xs bg-muted">Código de Trabajo & Decretos de Ley</Badge>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Parámetros obligatorios vigentes en Guatemala aplicados sobre el Salario Ordinario + Comisiones devengadas:
+            </p>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3 pt-1">
+              <div className="p-2.5 rounded-lg border bg-background text-center">
+                <span className="text-[10px] uppercase font-semibold text-muted-foreground block">Bono Incentivo</span>
+                <span className="text-sm font-bold text-foreground">Q250.00</span>
+                <span className="text-[10px] text-muted-foreground block">Decreto 78-89</span>
+              </div>
+              <div className="p-2.5 rounded-lg border bg-background text-center">
+                <span className="text-[10px] uppercase font-semibold text-muted-foreground block">IGSS Laboral</span>
+                <span className="text-sm font-bold text-destructive">4.83%</span>
+                <span className="text-[10px] text-muted-foreground block">Retención Empleado</span>
+              </div>
+              <div className="p-2.5 rounded-lg border bg-background text-center">
+                <span className="text-[10px] uppercase font-semibold text-muted-foreground block">IGSS Patronal</span>
+                <span className="text-sm font-bold text-amber-600">12.67%</span>
+                <span className="text-[10px] text-muted-foreground block">IGSS+IRTRA+INTECAP</span>
+              </div>
+              <div className="p-2.5 rounded-lg border bg-background text-center">
+                <span className="text-[10px] uppercase font-semibold text-muted-foreground block">Bono 14</span>
+                <span className="text-sm font-bold text-primary">8.33%</span>
+                <span className="text-[10px] text-muted-foreground block">Decreto 42-92</span>
+              </div>
+              <div className="p-2.5 rounded-lg border bg-background text-center">
+                <span className="text-[10px] uppercase font-semibold text-muted-foreground block">Aguinaldo</span>
+                <span className="text-sm font-bold text-primary">8.33%</span>
+                <span className="text-[10px] text-muted-foreground block">Decreto 76-78</span>
+              </div>
+              <div className="p-2.5 rounded-lg border bg-background text-center">
+                <span className="text-[10px] uppercase font-semibold text-muted-foreground block">Indemnización</span>
+                <span className="text-sm font-bold text-indigo-600">9.72%</span>
+                <span className="text-[10px] text-muted-foreground block">Art. 82 C.Trabajo</span>
+              </div>
+            </div>
+          </div>
+        </CardContent>
+        <CardFooter className="border-t px-6 py-4 flex justify-between items-center bg-muted/20">
+          <div className="text-xs text-muted-foreground">
+            Para asignar salarios base, bonos y comisiones individuales a cada empleado, ingresa a <a href="/settings/users" className="text-primary underline font-medium">Gestión de Usuarios y Vendedores (/settings/users)</a>.
+          </div>
+          <Button onClick={handleSaveAllSettings} disabled={!isAdmin}>
+            Guardar Políticas de Comisiones
+          </Button>
+        </CardFooter>
+      </Card>
+
        {/* Tarjeta para Gestión de Sucursales */}
        <Card>
         <CardHeader>
@@ -1665,50 +2004,207 @@ export default function SettingsPage() {
                 <TableHead>Logo</TableHead>
                 <TableHead>Nombre</TableHead>
                 <TableHead>Dirección</TableHead>
+                <TableHead className="text-center">No. Establecimiento SAT</TableHead>
+                <TableHead className="text-center">Serie FEL</TableHead>
                 <TableHead className="text-right">Acciones</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {settings.branches.map((branch) => (
-                <TableRow key={branch.id}>
-                  <TableCell>
-                    {branch.logoUrl ? (
-                      <Image src={branch.logoUrl} alt={`Logo de ${branch.name}`} width={40} height={40} className="rounded-md object-contain bg-muted" />
-                    ) : (
-                      <div className="h-10 w-10 flex items-center justify-center bg-muted rounded-md text-muted-foreground">
-                        <ImageIcon className="h-5 w-5" />
-                      </div>
-                    )}
-                  </TableCell>
-                  <TableCell className="font-medium">{branch.name}</TableCell>
-                  <TableCell>{branch.address}</TableCell>
-                  <TableCell className="text-right space-x-1">
-                    <Button variant="ghost" size="icon" onClick={() => handleEditBranch(branch)}>
-                        <Pencil className="h-4 w-4" />
-                    </Button>
-                    <AlertDialog>
-                        <AlertDialogTrigger asChild>
-                            <Button variant="ghost" size="icon"><Trash2 className="h-4 w-4 text-destructive" /></Button>
-                        </AlertDialogTrigger>
-                        <AlertDialogContent>
-                            <AlertDialogHeader>
-                                <AlertDialogTitle>¿Confirmar eliminación?</AlertDialogTitle>
-                                <AlertDialogDescription>Esta acción no se puede deshacer. Se eliminará la sucursal "{branch.name}".</AlertDialogDescription>
-                            </AlertDialogHeader>
-                            <AlertDialogFooter>
-                                <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                                <AlertDialogAction onClick={() => handleDeleteItem('branches', branch.id, () => ({inUse: false, message: ''}))}>
-                                    Eliminar
-                                </AlertDialogAction>
-                            </AlertDialogFooter>
-                        </AlertDialogContent>
-                    </AlertDialog>
-                  </TableCell>
-                </TableRow>
-              ))}
+              {settings.branches.map((branch) => {
+                const estNum = branch.establishmentNumber ?? (branch.id === 2 ? 2 : 1);
+                const series = branch.invoiceSeries || (branch.id === 2 ? 'FACB' : 'FACA');
+                return (
+                  <TableRow key={branch.id}>
+                    <TableCell>
+                      {branch.logoUrl ? (
+                        <Image src={branch.logoUrl} alt={`Logo de ${branch.name}`} width={40} height={40} className="rounded-md object-contain bg-muted" />
+                      ) : (
+                        <div className="h-10 w-10 flex items-center justify-center bg-muted rounded-md text-muted-foreground">
+                          <ImageIcon className="h-5 w-5" />
+                        </div>
+                      )}
+                    </TableCell>
+                    <TableCell className="font-medium">{branch.name}</TableCell>
+                    <TableCell>{branch.address}</TableCell>
+                    <TableCell className="text-center">
+                      <Badge className="bg-blue-600 hover:bg-blue-700 text-white font-mono text-xs">
+                        Establecimiento #{estNum}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-center font-mono font-semibold text-xs">
+                      {series}
+                    </TableCell>
+                    <TableCell className="text-right space-x-1">
+                      <Button variant="ghost" size="icon" onClick={() => handleEditBranch(branch)}>
+                          <Pencil className="h-4 w-4" />
+                      </Button>
+                      <AlertDialog>
+                          <AlertDialogTrigger asChild>
+                              <Button variant="ghost" size="icon"><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                          </AlertDialogTrigger>
+                          <AlertDialogContent>
+                              <AlertDialogHeader>
+                                  <AlertDialogTitle>¿Confirmar eliminación?</AlertDialogTitle>
+                                  <AlertDialogDescription>Esta acción no se puede deshacer. Se eliminará la sucursal "{branch.name}".</AlertDialogDescription>
+                              </AlertDialogHeader>
+                              <AlertDialogFooter>
+                                  <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                                  <AlertDialogAction onClick={() => handleDeleteItem('branches', branch.id, () => ({inUse: false, message: ''}))}>
+                                      Eliminar
+                                  </AlertDialogAction>
+                              </AlertDialogFooter>
+                          </AlertDialogContent>
+                      </AlertDialog>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
             </TableBody>
           </Table>
         </CardContent>
+      </Card>
+
+      {/* Tarjeta para Facturación Electrónica SAT (Digifact Guatemala) */}
+      <Card className="border-emerald-300 dark:border-emerald-800 shadow-sm">
+        <CardHeader className="bg-gradient-to-r from-emerald-500/10 via-transparent to-transparent">
+          <div className="flex items-center justify-between">
+            <div>
+              <CardTitle className="text-xl flex items-center gap-2 text-emerald-800 dark:text-emerald-400">
+                <ShieldCheck className="h-5 w-5" /> Facturación Electrónica SAT (Digifact Guatemala)
+              </CardTitle>
+              <CardDescription>
+                Certificación oficial DTE/NUC ante la SAT para cada sucursal con su propio número de establecimiento y serie fiscal.
+              </CardDescription>
+            </div>
+            <div className="flex items-center gap-2">
+              <Label htmlFor="fel-enabled" className="text-sm font-medium">Habilitar FEL:</Label>
+              <Switch 
+                id="fel-enabled" 
+                checked={digifactConfig.enabled} 
+                onCheckedChange={(val) => setDigifactConfig(prev => ({ ...prev, enabled: val }))} 
+              />
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-6 pt-4">
+          <div className="grid md:grid-cols-3 gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="fel-env">Ambiente Digifact</Label>
+              <Select 
+                value={digifactConfig.environment} 
+                onValueChange={(val: 'test' | 'production') => setDigifactConfig(prev => ({ ...prev, environment: val }))}
+              >
+                <SelectTrigger id="fel-env">
+                  <SelectValue placeholder="Selecciona ambiente" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="test">Pruebas / Sandbox (testnucgt.digifact.com)</SelectItem>
+                  <SelectItem value="production">Producción Oficial (nucgt.digifact.com)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="fel-nit">NIT Emisor (sin guiones)</Label>
+              <Input 
+                id="fel-nit" 
+                placeholder="54891191" 
+                value={digifactConfig.taxId} 
+                onChange={(e) => setDigifactConfig(prev => ({ ...prev, taxId: e.target.value }))} 
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="fel-user">Usuario Digifact</Label>
+              <Input 
+                id="fel-user" 
+                placeholder="USER_TEST" 
+                value={digifactConfig.username} 
+                onChange={(e) => setDigifactConfig(prev => ({ ...prev, username: e.target.value }))} 
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="fel-pass">Contraseña API Digifact</Label>
+              <Input 
+                id="fel-pass" 
+                type="password" 
+                placeholder="********" 
+                value={digifactConfig.password} 
+                onChange={(e) => setDigifactConfig(prev => ({ ...prev, password: e.target.value }))} 
+              />
+            </div>
+
+            <div className="space-y-2 md:col-span-2">
+              <Label htmlFor="fel-tradename">Nombre Comercial Fiscal</Label>
+              <Input 
+                id="fel-tradename" 
+                placeholder="FERRETERIA Y DISTRIBUIDORA DIFERACSA, S.A." 
+                value={digifactConfig.tradeName} 
+                onChange={(e) => setDigifactConfig(prev => ({ ...prev, tradeName: e.target.value }))} 
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between p-3 border rounded-lg bg-muted/40">
+            <div>
+              <p className="font-semibold text-sm">Certificar automáticamente al cobrar en Caja</p>
+              <p className="text-xs text-muted-foreground">Emite y certifica el DTE ante SAT inmediatamente al procesar el pago de la factura en el módulo de caja.</p>
+            </div>
+            <Switch 
+              checked={digifactConfig.autoCertifyOnPayment} 
+              onCheckedChange={(val) => setDigifactConfig(prev => ({ ...prev, autoCertifyOnPayment: val }))} 
+            />
+          </div>
+
+          <div>
+            <h4 className="font-semibold text-sm mb-2">Asignación de Lugar / Número de Establecimiento SAT por Sucursal:</h4>
+            <div className="grid md:grid-cols-2 gap-4">
+              {settings.branches.map((b) => {
+                const estNum = b.establishmentNumber ?? (b.id === 2 ? 2 : 1);
+                const series = b.invoiceSeries || (b.id === 2 ? 'FACB' : 'FACA');
+                return (
+                  <div key={b.id} className="p-3 border rounded-md bg-background flex items-center justify-between">
+                    <div>
+                      <p className="font-medium text-sm">{b.name}</p>
+                      <p className="text-xs text-muted-foreground">{b.address}</p>
+                    </div>
+                    <div className="text-right">
+                      <Badge className="bg-blue-600 text-white font-mono text-xs">
+                        Establecimiento SAT #{estNum}
+                      </Badge>
+                      <p className="text-xs font-mono text-muted-foreground mt-0.5">Serie: {series}</p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {testDigifactResult && (
+            <div className={cn("p-3 rounded text-xs font-mono", testDigifactResult.startsWith('Error') ? "bg-rose-50 text-rose-800 border border-rose-200 dark:bg-rose-950/30 dark:text-rose-300" : "bg-emerald-50 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/30 dark:text-emerald-300")}>
+              {testDigifactResult}
+            </div>
+          )}
+        </CardContent>
+        <CardFooter className="flex justify-between border-t py-3 bg-muted/20">
+          <Button 
+            variant="outline" 
+            size="sm" 
+            onClick={handleTestDigifactConnection} 
+            disabled={isTestingDigifact}
+            className="gap-2"
+          >
+            {isTestingDigifact ? 'Verificando con SAT...' : 'Probar Conexión con Digifact SAT'}
+          </Button>
+          <Button 
+            size="sm" 
+            onClick={handleSaveDigifactConfig}
+            className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+          >
+            Guardar Configuración FEL
+          </Button>
+        </CardFooter>
       </Card>
 
       {/* Tarjeta para Gestión de Almacenes */}
@@ -2375,6 +2871,51 @@ export default function SettingsPage() {
                     <div className="grid grid-cols-4 items-center gap-4">
                         <Label htmlFor="address" className="text-right">Dirección</Label>
                         <Input id="address" name="address" value={editingBranch.address} onChange={handleBranchInputChange} className="col-span-3" />
+                    </div>
+                    <div className="grid grid-cols-4 items-center gap-4">
+                        <Label htmlFor="establishmentNumber" className="text-right font-medium text-blue-700 dark:text-blue-400">No. Establecimiento SAT</Label>
+                        <div className="col-span-3">
+                            <Input 
+                              id="establishmentNumber" 
+                              name="establishmentNumber" 
+                              type="number"
+                              value={editingBranch.establishmentNumber ?? (editingBranch.id === 2 ? 2 : 1)} 
+                              onChange={handleBranchInputChange} 
+                            />
+                            <p className="text-[11px] text-muted-foreground mt-0.5">
+                              Número de establecimiento oficial asignado por SAT (ej. 1 para Casa Matriz, 2 para Sucursal 2).
+                            </p>
+                        </div>
+                    </div>
+                    <div className="grid grid-cols-4 items-center gap-4">
+                        <Label htmlFor="invoiceSeries" className="text-right">Serie FEL (DTE)</Label>
+                        <Input 
+                          id="invoiceSeries" 
+                          name="invoiceSeries" 
+                          value={editingBranch.invoiceSeries || (editingBranch.establishmentNumber === 2 || editingBranch.id === 2 ? 'FACB' : 'FACA')} 
+                          onChange={handleBranchInputChange} 
+                          className="col-span-3" 
+                        />
+                    </div>
+                    <div className="grid grid-cols-4 items-center gap-4">
+                        <Label htmlFor="district" className="text-right">Municipio</Label>
+                        <Input 
+                          id="district" 
+                          name="district" 
+                          value={editingBranch.district || 'Tacaná'} 
+                          onChange={handleBranchInputChange} 
+                          className="col-span-3" 
+                        />
+                    </div>
+                    <div className="grid grid-cols-4 items-center gap-4">
+                        <Label htmlFor="state" className="text-right">Departamento</Label>
+                        <Input 
+                          id="state" 
+                          name="state" 
+                          value={editingBranch.state || 'San Marcos'} 
+                          onChange={handleBranchInputChange} 
+                          className="col-span-3" 
+                        />
                     </div>
                   </div>
                    <div className="flex flex-col items-center justify-center gap-2 p-4 border-2 border-dashed rounded-lg cursor-pointer hover:bg-muted/50" onClick={() => branchLogoInputRef.current?.click()}>

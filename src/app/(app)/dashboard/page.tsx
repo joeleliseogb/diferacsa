@@ -19,7 +19,8 @@ import {
   RefreshCw,
   Loader2,
   CreditCard,
-  Building2
+  Building2,
+  Store
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -30,8 +31,20 @@ import { DashboardAssistant } from '@/components/dashboard-assistant';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip as RechartsTooltip } from 'recharts';
 import { useAuth } from '@/context/auth-context';
 
+interface BranchItem {
+  id: string;
+  code: string;
+  name: string;
+  isMain?: boolean;
+  salesCount?: number;
+  totalSales?: number;
+}
+
 interface DashboardData {
   period: string;
+  branchId?: string;
+  branches?: BranchItem[];
+  branchSummary?: BranchItem[];
   summary: {
     totalSales: number;
     salesCount: number;
@@ -60,20 +73,22 @@ interface DashboardData {
     isCredit: number;
     customerName: string;
     itemCount: number;
+    branchName?: string;
   }>;
 }
 
 export default function PaginaDashboard() {
   const { user } = useAuth();
   const [period, setPeriod] = useState<string>('2026');
+  const [selectedBranch, setSelectedBranch] = useState<string>('all');
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [calendarTab, setCalendarTab] = useState<'today' | 'pending'>('today');
 
-  const fetchDashboardData = async (selectedPeriod: string) => {
+  const fetchDashboardData = async (selectedPeriod: string, branch: string = selectedBranch) => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/dashboard?period=${encodeURIComponent(selectedPeriod)}`);
+      const res = await fetch(`/api/dashboard?period=${encodeURIComponent(selectedPeriod)}&branchId=${encodeURIComponent(branch)}`);
       if (res.ok) {
         const json: DashboardData = await res.json();
         setData(json);
@@ -86,8 +101,8 @@ export default function PaginaDashboard() {
   };
 
   useEffect(() => {
-    fetchDashboardData(period);
-  }, [period]);
+    fetchDashboardData(period, selectedBranch);
+  }, [period, selectedBranch]);
 
   // Saludo según la hora del día en español
   const saludo = useMemo(() => {
@@ -109,6 +124,12 @@ export default function PaginaDashboard() {
     return str.charAt(0).toUpperCase() + str.slice(1);
   }, []);
 
+  const currentMonthName = useMemo(() => {
+    const ahora = new Date();
+    const str = ahora.toLocaleDateString('es-GT', { month: 'long', year: 'numeric' });
+    return str.charAt(0).toUpperCase() + str.slice(1);
+  }, []);
+
   const diasSemana = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 
   // Donut chart de composición
@@ -125,30 +146,61 @@ export default function PaginaDashboard() {
   const summary = data?.summary;
   const recentInvoices = data?.recentInvoices || [];
 
+  const activeBranchName = useMemo(() => {
+    if (selectedBranch === 'all') return 'Todas las Sucursales';
+    const b = data?.branches?.find(branch => branch.id === selectedBranch);
+    return b ? b.name : 'Sucursal Seleccionada';
+  }, [selectedBranch, data?.branches]);
+
   return (
     <div className="space-y-6 max-w-[1400px] mx-auto">
-      {/* 1. Subheader: Saludo a la izquierda + Selector de período y botón de acción */}
+      {/* 1. Subheader: Saludo a la izquierda + Selector de sucursal y período */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground font-headline">
-            {saludo}, <span className="text-[#F25C3B]">{user?.name ? user.name.split(' ')[0] : 'Joel'}</span>
-          </h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground font-headline">
+              {saludo}, <span className="text-[#F25C3B]">{user?.name ? user.name.split(' ')[0] : 'Joel'}</span>
+            </h1>
+            <Badge variant="outline" className="text-xs font-semibold py-0.5 px-2 bg-primary/5 text-primary border-primary/30 flex items-center gap-1">
+              <Store className="h-3 w-3" />
+              <span>{activeBranchName}</span>
+            </Badge>
+          </div>
           <p className="text-xs sm:text-sm text-muted-foreground mt-0.5 font-medium">
             {fechaFormateada} • Sistema de Gestión Diferacsa
           </p>
         </div>
 
-        {/* Controles de la derecha: Selector interactivo de período + Píldoras rápidas + Botón Nueva Venta */}
+        {/* Controles de la derecha: Selector interactivo de sucursal + período + Nueva Venta */}
         <div className="flex items-center flex-wrap gap-2.5">
+          {/* Selector de Sucursal */}
+          <Select value={selectedBranch} onValueChange={(val) => setSelectedBranch(val)}>
+            <SelectTrigger className="h-9 px-3 rounded-full bg-card border border-border/80 shadow-xs text-xs font-semibold text-foreground min-w-[210px]">
+              <Building2 className="h-3.5 w-3.5 mr-1.5 text-primary shrink-0" />
+              <SelectValue placeholder="Seleccionar Sucursal" />
+            </SelectTrigger>
+            <SelectContent>
+              {(data?.branches || [
+                { id: 'all', code: 'ALL', name: 'Todas las Sucursales' },
+                { id: 'branch-matriz', code: 'MATRIZ', name: 'Casa Matriz (Tacaná)' },
+                { id: 'branch-sucursal-2', code: 'SUJCHAY', name: 'Sucursal 2 (Sujchay)' }
+              ]).map((b) => (
+                <SelectItem key={b.id} value={b.id} className="text-xs">
+                  {b.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
           {/* Selector de Período dinámico */}
           <Select value={period} onValueChange={setPeriod}>
             <SelectTrigger className="h-9 px-3 rounded-full bg-card border border-border/80 shadow-xs text-xs font-semibold text-foreground min-w-[170px]">
-              <CalendarDays className="h-3.5 w-3.5 mr-1.5 text-primary" />
+              <CalendarDays className="h-3.5 w-3.5 mr-1.5 text-primary shrink-0" />
               <SelectValue placeholder="Seleccionar Período" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="2026">Año 2026 (Actual)</SelectItem>
-              <SelectItem value="month">Mes Activo (Mayo 2026)</SelectItem>
+              <SelectItem value="month">Mes en Curso ({currentMonthName.split(' ')[0]})</SelectItem>
               <SelectItem value="all">Histórico Completo (2009–2026)</SelectItem>
               <SelectItem value="2025">Año Fiscal 2025</SelectItem>
               <SelectItem value="2024">Año Fiscal 2024</SelectItem>
@@ -187,6 +239,42 @@ export default function PaginaDashboard() {
           </Button>
         </div>
       </div>
+
+      {/* Mini-Barra Informativa de Sucursales (cuando se ven todas o para alternar rápido) */}
+      {data?.branchSummary && data.branchSummary.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2.5 p-2 rounded-2xl bg-card border border-border/70 shadow-xs">
+          <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5 px-2">
+            <Building2 className="h-3.5 w-3.5 text-primary" />
+            Desglose por Sucursal:
+          </span>
+          <button
+            onClick={() => setSelectedBranch('all')}
+            className={`px-3 py-1 rounded-xl text-xs font-medium transition-all ${
+              selectedBranch === 'all'
+                ? 'bg-[#1E2538] text-white font-bold shadow-xs'
+                : 'hover:bg-muted text-foreground'
+            }`}
+          >
+            Todas ({data.branchSummary.reduce((acc, curr) => acc + (curr.salesCount || 0), 0).toLocaleString('es-GT')} ventas)
+          </button>
+          {data.branchSummary.map((b) => (
+            <button
+              key={b.id}
+              onClick={() => setSelectedBranch(b.id)}
+              className={`px-3 py-1 rounded-xl text-xs font-medium transition-all flex items-center gap-1.5 ${
+                selectedBranch === b.id
+                  ? 'bg-primary text-primary-foreground font-bold shadow-xs'
+                  : 'bg-muted/50 hover:bg-muted text-foreground'
+              }`}
+            >
+              <span>{b.code === 'MATRIZ' ? 'Casa Matriz' : b.name}</span>
+              <span className="font-mono text-[11px] opacity-80">
+                • Q{(b.totalSales || 0).toLocaleString('es-GT', { maximumFractionDigits: 0 })}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* 2. Fila de 4 Tarjetas KPI */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -279,10 +367,7 @@ export default function PaginaDashboard() {
         </Card>
       </div>
 
-      {/* 3. SECCIÓN MEDIA: 3 COLUMNAS
-          Columna 1: Gráfico de Ingresos
-          Columna 2: Gráfico Donut de Composición
-          Columna 3: Widget Agenda & Operaciones */}
+      {/* 3. SECCIÓN MEDIA: 3 COLUMNAS */}
       <div className="grid gap-5 lg:grid-cols-12">
         {/* Columna 1: Ingresos del Período */}
         <Card className="lg:col-span-5 rounded-3xl border border-border/70 bg-card p-5 shadow-[0_2px_12px_rgba(0,0,0,0.02)] flex flex-col justify-between">
@@ -293,7 +378,7 @@ export default function PaginaDashboard() {
                   Ingresos de Facturación
                 </h3>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Total acumulado:{' '}
+                  {activeBranchName} • Total:{' '}
                   <span className="font-semibold text-foreground">
                     Q{summary?.totalSales.toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) || '0.00'}
                   </span>
@@ -433,10 +518,10 @@ export default function PaginaDashboard() {
             {/* Encabezado del mes */}
             <div className="flex items-center justify-between pt-1">
               <span className="text-xs font-bold text-white tracking-wide">
-                Mayo / Noviembre 2026
+                {currentMonthName}
               </span>
               <span className="text-[11px] text-slate-400 font-mono">
-                Casa Matriz Tacaná
+                {activeBranchName}
               </span>
             </div>
 
@@ -452,7 +537,7 @@ export default function PaginaDashboard() {
                   <div key={idx} className="flex justify-center py-0.5">
                     <span 
                       className={`h-6 w-6 flex items-center justify-center rounded-full text-[11px] font-medium transition-all ${
-                        num === 28 
+                        num === new Date().getDate() 
                           ? 'bg-[#F25C3B] text-white font-bold ring-2 ring-[#F25C3B]/40' 
                           : 'text-slate-200 hover:bg-white/10'
                       }`}
@@ -474,14 +559,14 @@ export default function PaginaDashboard() {
                   <span className="font-mono text-[11px] text-emerald-400 mt-0.5">08:00</span>
                   <div>
                     <p className="font-semibold text-white leading-tight">Apertura y Arqueo Inicial</p>
-                    <p className="text-[10px] text-slate-400">Casa Matriz (Tacaná) • Caja Principal</p>
+                    <p className="text-[10px] text-slate-400">{activeBranchName} • Terminal Activa</p>
                   </div>
                 </div>
                 <div className="flex items-start gap-2.5 text-xs">
                   <span className="font-mono text-[11px] text-blue-400 mt-0.5">14:00</span>
                   <div>
                     <p className="font-semibold text-white leading-tight">Cobros de Crédito & Abonos</p>
-                    <p className="text-[10px] text-slate-400">Q{summary?.totalReceivable ? summary.totalReceivable.toLocaleString('es-GT', { maximumFractionDigits: 0 }) : '270M'} en cartera pendiente</p>
+                    <p className="text-[10px] text-slate-400">Q{summary?.totalReceivable ? summary.totalReceivable.toLocaleString('es-GT', { maximumFractionDigits: 0 }) : '0'} en cartera pendiente</p>
                   </div>
                 </div>
                 <div className="flex items-start gap-2.5 text-xs">
@@ -497,11 +582,8 @@ export default function PaginaDashboard() {
         </div>
       </div>
 
-      {/* 4. SECCIÓN INFERIOR:
-          Izquierda: Tablón de Actividad & Ventas Recientes
-          Derecha: Banner de Navegación Rápida */}
+      {/* 4. SECCIÓN INFERIOR: Tablón de Actividad & Ventas Recientes */}
       <div className="grid gap-5 lg:grid-cols-12">
-        {/* Tablón de Actividad con Ventas Reales del Sistema */}
         <Card className="lg:col-span-8 rounded-3xl border border-border/70 bg-card p-5 shadow-[0_2px_12px_rgba(0,0,0,0.02)]">
           <div className="flex items-center justify-between pb-3 border-b border-border/60">
             <div>
@@ -509,7 +591,7 @@ export default function PaginaDashboard() {
                 Tablón de Actividad & Ventas Recientes
               </h3>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Últimas facturas emitidas registradas en el sistema ERP Diferacsa
+                {activeBranchName} • Últimas facturas emitidas registradas en el sistema
               </p>
             </div>
             <Link 
@@ -549,6 +631,9 @@ export default function PaginaDashboard() {
                       </p>
                       <p className="text-[11px] text-muted-foreground font-mono">
                         {sale.date ? sale.date.replace('T', ' ').substring(0, 16) : 'Reciente'} • {sale.itemCount || 1} producto(s)
+                        {sale.branchName && (
+                          <span className="ml-1 text-primary font-medium">({sale.branchName})</span>
+                        )}
                       </p>
                     </div>
                   </div>
@@ -574,7 +659,7 @@ export default function PaginaDashboard() {
               ))
             ) : (
               <div className="py-8 text-center text-xs text-muted-foreground">
-                No hay ventas registradas en este período.
+                No hay ventas registradas en este período para la sucursal seleccionada.
               </div>
             )}
           </div>
@@ -599,7 +684,7 @@ export default function PaginaDashboard() {
             </Button>
             <Button asChild variant="outline" className="w-full rounded-full bg-white/70 hover:bg-white text-slate-800 border-orange-300/60 px-6 py-2 h-9 text-xs font-semibold">
               <Link href="/reports">
-                <span>Ir a Reportes & Estadísticas</span>
+                <span>Explorar Reportes & Analítica</span>
               </Link>
             </Button>
           </div>

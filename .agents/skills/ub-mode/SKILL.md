@@ -104,6 +104,12 @@ Todo cambio en el sistema debe seguir estrictamente este ciclo:
 ## Registro y Transparencia
 * Mantén un resumen claro de qué se modificó, la razón de la decisión y cómo fue comprobado.
 
+## Fidelidad de Datos y Cero Suposiciones (Anti-Hallucination Protocol)
+* **Separación estricta de fuentes:** Jamás mezclar datos de la base de datos local con respuestas de APIs o servicios externos (SAT, Digifact, pasarelas).
+* **Cero relleno de vacíos:** Si una API o servicio no entrega un dato o catálogo, declararlo explícitamente ("El servicio no expone este dato") en lugar de rellenar tablas o respuestas con datos locales o inferencias.
+* **Etiquetado de origen:** En todo reporte técnico o de integración, especificar claramente el origen del dato: `[Fuente: API Externa]` vs `[Fuente: BD Local Diferacsa]`.
+* **Pruebas reproducibles:** Toda conclusión sobre el comportamiento de un servicio de terceros debe estar respaldada por una ejecución real y verificable.
+
 ## Protección de la Ventana de Contexto
 * Mantén las respuestas claras y concisas. Usa herramientas de inspección quirúrgica y delega tareas extensas a subagentes cuando aplique.
 

@@ -21,6 +21,12 @@ export type Branch = {
   name: string;
   address: string;
   logoUrl?: string;
+  code?: string;
+  establishmentNumber?: number; // Número de establecimiento SAT ("número de empresa")
+  invoiceSeries?: string;       // Serie DTE FEL (ej: FACA, FACB)
+  postalCode?: string;          // Código Postal (ej: 12001)
+  district?: string;            // Municipio (ej: Tacaná)
+  state?: string;               // Departamento (ej: San Marcos)
 }
 
 export type PriceTier = {
@@ -178,6 +184,137 @@ export interface ReturnExchangeSettings {
   restockFeePercentage: number; // % de cobro por reabastecimiento o depreciación (ej: 0%)
 }
 
+export type SharedSaleRule = 'split_70_30' | 'originator_100' | 'closer_100' | 'equal_50_50';
+export type CommissionBasis = 'total_sale' | 'gross_margin';
+
+export interface CommissionSettings {
+  defaultCommissionRate: number; // Porcentaje estándar de comisión (ej. 1.5%)
+  sharedSaleRule: SharedSaleRule; // Reparto: 'split_70_30' (70% asesor originador / 30% cajero cerrador) | 'originator_100' | 'closer_100' | 'equal_50_50'
+  commissionBasis: CommissionBasis; // 'total_sale' (Sobre Venta Neta sin IVA) | 'gross_margin' (Sobre Margen Bruto)
+  creditSalesCommissionTiming: 'on_payment' | 'on_invoice'; // 'on_payment': comisiona conforme el cliente abona su crédito | 'on_invoice': comisiona al facturar
+  bonusIncentiveDefault: number; // Bonificación Incentivo Ley D. 78-89 (Q250.00)
+  igssLaborRate: number; // Cuota IGSS laboral retenida al trabajador (4.83%)
+  igssPatronalRate: number; // Cuota patronal IGSS + IRTRA + INTECAP (12.67%)
+  bono14Rate: number; // Provisión mensual Bono 14 D. 42-92 (8.333% = 1/12)
+  aguinaldoRate: number; // Provisión mensual Aguinaldo D. 76-78 (8.333% = 1/12)
+  vacationRate: number; // Provisión mensual Vacaciones Art. 130 CT (4.167% = 15/360)
+  indemnizacionRate: number; // Provisión mensual Indemnización Art. 82 CT (9.722% = 14/12 * 1/12)
+}
+
+export interface LaborBenefitsBreakdown {
+  baseSalary: number;
+  commissions: number;
+  bonusIncentive: number;
+  subjectSalary: number; // Salario afecto a IGSS (base + comisiones)
+  igssLabor: number; // Retención IGSS Laboral (4.83%)
+  netSalary: number; // Sueldo Líquido a Pagar (subjectSalary + bonusIncentive - igssLabor)
+  igssPatronal: number; // Cuota Patronal IGSS + IRTRA + INTECAP (12.67%)
+  bono14Provision: number; // Provisión Bono 14 mensual (8.33%)
+  aguinaldoProvision: number; // Provisión Aguinaldo mensual (8.33%)
+  vacationProvision: number; // Provisión Vacaciones mensual (4.17%)
+  indemnizacionProvision: number; // Provisión Indemnización mensual (9.72%)
+  totalEmployerCost: number; // Costo total para la empresa
+}
+
+export function calculateGuatemalaLaborBenefits(
+  baseSalary: number,
+  commissions: number = 0,
+  settings?: Partial<CommissionSettings>
+): LaborBenefitsBreakdown {
+  const bonusIncentive = settings?.bonusIncentiveDefault ?? 250.00;
+  const igssLaborRate = (settings?.igssLaborRate ?? 4.83) / 100;
+  const igssPatronalRate = (settings?.igssPatronalRate ?? 12.67) / 100;
+  const bono14Rate = (settings?.bono14Rate ?? 8.333) / 100;
+  const aguinaldoRate = (settings?.aguinaldoRate ?? 8.333) / 100;
+  const vacationRate = (settings?.vacationRate ?? 4.167) / 100;
+  const indemnizacionRate = (settings?.indemnizacionRate ?? 9.722) / 100;
+
+  const subjectSalary = Math.max(0, baseSalary + commissions);
+  const igssLabor = Number((subjectSalary * igssLaborRate).toFixed(2));
+  const netSalary = Number((subjectSalary + bonusIncentive - igssLabor).toFixed(2));
+  const igssPatronal = Number((subjectSalary * igssPatronalRate).toFixed(2));
+  const bono14Provision = Number((subjectSalary * bono14Rate).toFixed(2));
+  const aguinaldoProvision = Number((subjectSalary * aguinaldoRate).toFixed(2));
+  const vacationProvision = Number((subjectSalary * vacationRate).toFixed(2));
+  const indemnizacionProvision = Number((subjectSalary * indemnizacionRate).toFixed(2));
+  const totalEmployerCost = Number((subjectSalary + bonusIncentive + igssPatronal + bono14Provision + aguinaldoProvision + vacationProvision + indemnizacionProvision).toFixed(2));
+
+  return {
+    baseSalary,
+    commissions,
+    bonusIncentive,
+    subjectSalary,
+    igssLabor,
+    netSalary,
+    igssPatronal,
+    bono14Provision,
+    aguinaldoProvision,
+    vacationProvision,
+    indemnizacionProvision,
+    totalEmployerCost,
+  };
+}
+
+export interface SplitCommissionResult {
+  originatorRate: number; // % de la comisión que le toca al originador
+  closerRate: number; // % de la comisión que le toca al cerrador
+  originatorAmount: number; // Q monto al originador
+  closerAmount: number; // Q monto al cerrador
+  totalCommission: number;
+}
+
+export function calculateSplitCommission(
+  saleAmount: number,
+  commissionRate: number,
+  rule: SharedSaleRule = 'split_70_30',
+  isSamePerson: boolean = false
+): SplitCommissionResult {
+  const totalCommission = Number((saleAmount * (commissionRate / 100)).toFixed(2));
+  if (isSamePerson) {
+    return {
+      originatorRate: 100,
+      closerRate: 0,
+      originatorAmount: totalCommission,
+      closerAmount: 0,
+      totalCommission,
+    };
+  }
+
+  let origPct = 70;
+  let closerPct = 30;
+
+  switch (rule) {
+    case 'originator_100':
+      origPct = 100;
+      closerPct = 0;
+      break;
+    case 'closer_100':
+      origPct = 0;
+      closerPct = 100;
+      break;
+    case 'equal_50_50':
+      origPct = 50;
+      closerPct = 50;
+      break;
+    case 'split_70_30':
+    default:
+      origPct = 70;
+      closerPct = 30;
+      break;
+  }
+
+  const originatorAmount = Number((totalCommission * (origPct / 100)).toFixed(2));
+  const closerAmount = Number((totalCommission - originatorAmount).toFixed(2));
+
+  return {
+    originatorRate: origPct,
+    closerRate: closerPct,
+    originatorAmount,
+    closerAmount,
+    totalCommission,
+  };
+}
+
 export interface Settings {
   companyInfo: CompanyInfo;
   branches: Branch[];
@@ -194,6 +331,7 @@ export interface Settings {
   creditSettings?: CreditControlSettings;
   reservationSettings?: ReservationControlSettings;
   returnSettings?: ReturnExchangeSettings;
+  commissionSettings?: CommissionSettings;
   cashRegisterWorkflow: 'flexible' | 'strict';
   permissionsByRole: Record<UserRole, Permission[]>;
   showDashboardAssistant: boolean;
@@ -268,8 +406,30 @@ const initialSettings: Settings = {
     logoUrl: "",
   },
   branches: [
-    { id: 1, name: "Casa Matriz - Ferretería González (Tacaná)", address: "Tacaná, San Marcos", logoUrl: ""},
-    { id: 2, name: "Sucursal 2 (Sujchay)", address: "Sujchay, Tacaná", logoUrl: ""},
+    { 
+      id: 1, 
+      name: "Casa Matriz - Ferretería González (Tacaná)", 
+      address: "4a Calle 3-15 Zona 1, Tacaná, San Marcos", 
+      logoUrl: "",
+      code: "MATRIZ",
+      establishmentNumber: 1,
+      invoiceSeries: "FACA",
+      postalCode: "12001",
+      district: "Tacaná",
+      state: "San Marcos"
+    },
+    { 
+      id: 2, 
+      name: "Sucursal 2 (Sujchay)", 
+      address: "Aldea Sujchay, Sector Central, Tacaná", 
+      logoUrl: "",
+      code: "SUCURSAL-2",
+      establishmentNumber: 2,
+      invoiceSeries: "FACB",
+      postalCode: "12001",
+      district: "Tacaná",
+      state: "San Marcos"
+    },
   ],
   priceTiers: [
     { id: 1, name: "Normal" },
@@ -373,6 +533,19 @@ const initialSettings: Settings = {
     refundMethodPolicy: 'choice_at_counter',
     requireSupervisorForCashRefund: true,
     restockFeePercentage: 0,
+  },
+  commissionSettings: {
+    defaultCommissionRate: 1.5,
+    sharedSaleRule: 'split_70_30',
+    commissionBasis: 'total_sale',
+    creditSalesCommissionTiming: 'on_payment',
+    bonusIncentiveDefault: 250.00,
+    igssLaborRate: 4.83,
+    igssPatronalRate: 12.67,
+    bono14Rate: 8.333,
+    aguinaldoRate: 8.333,
+    vacationRate: 4.167,
+    indemnizacionRate: 9.722,
   },
   cashRegisterWorkflow: 'flexible',
   permissionsByRole: initialPermissions,
@@ -501,6 +674,22 @@ function sanitizeSettings(settings: Settings): Settings {
     if (settings.returnSettings.restockFeePercentage === undefined) settings.returnSettings.restockFeePercentage = 0;
   } else {
     settings.returnSettings = JSON.parse(JSON.stringify(initialSettings.returnSettings));
+  }
+
+  if (settings.commissionSettings) {
+    if (settings.commissionSettings.defaultCommissionRate === undefined) settings.commissionSettings.defaultCommissionRate = 1.5;
+    if (!settings.commissionSettings.sharedSaleRule) settings.commissionSettings.sharedSaleRule = 'split_70_30';
+    if (!settings.commissionSettings.commissionBasis) settings.commissionSettings.commissionBasis = 'total_sale';
+    if (!settings.commissionSettings.creditSalesCommissionTiming) settings.commissionSettings.creditSalesCommissionTiming = 'on_payment';
+    if (settings.commissionSettings.bonusIncentiveDefault === undefined) settings.commissionSettings.bonusIncentiveDefault = 250.00;
+    if (settings.commissionSettings.igssLaborRate === undefined) settings.commissionSettings.igssLaborRate = 4.83;
+    if (settings.commissionSettings.igssPatronalRate === undefined) settings.commissionSettings.igssPatronalRate = 12.67;
+    if (settings.commissionSettings.bono14Rate === undefined) settings.commissionSettings.bono14Rate = 8.333;
+    if (settings.commissionSettings.aguinaldoRate === undefined) settings.commissionSettings.aguinaldoRate = 8.333;
+    if (settings.commissionSettings.vacationRate === undefined) settings.commissionSettings.vacationRate = 4.167;
+    if (settings.commissionSettings.indemnizacionRate === undefined) settings.commissionSettings.indemnizacionRate = 9.722;
+  } else {
+    settings.commissionSettings = JSON.parse(JSON.stringify(initialSettings.commissionSettings));
   }
 
   // Sincronización automática de permisos por rol para nuevos módulos

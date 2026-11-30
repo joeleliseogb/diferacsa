@@ -8,19 +8,21 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { PlusCircle, Banknote, ArrowUp, ArrowDown, FileSignature, Trash2, ArrowRightLeft, Search, RotateCcw, Ticket, ShieldCheck, AlertTriangle } from "lucide-react";
+import { PlusCircle, Banknote, ArrowUp, ArrowDown, FileSignature, Trash2, ArrowRightLeft, Search, RotateCcw, Ticket, ShieldCheck, AlertTriangle, FileEdit } from "lucide-react";
 import type { InvoiceWithCustomerAndBalance, Product, DiscountVoucher, Settings } from "@/lib/servicios";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogTrigger, DialogClose } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { PaymentMethod } from "@/lib/servicios";
 import { format, isPast, parseISO, endOfYear } from "date-fns";
-import { certifyInvoice, cancelInvoice, getProducts, adjustStockForReturn, generateNewInvoiceId, addPurchaseToHistory, generateNewDiscountVoucherId, addDiscountVoucherToCustomer, getSettings, addCashRegisterMovement } from "@/lib/servicios";
+import { certifyInvoice, cancelInvoice, modifyInvoice, getProducts, adjustStockForReturn, generateNewInvoiceId, addPurchaseToHistory, generateNewDiscountVoucherId, addDiscountVoucherToCustomer, getSettings, addCashRegisterMovement } from "@/lib/servicios";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useAuth } from "@/context/auth-context";
 
 
 type SortableKeys = 'invoice' | 'date' | 'status' | 'dueDate';
@@ -65,8 +67,91 @@ export default function PaginaFacturacion() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [reembolsoMetodo, setReembolsoMetodo] = useState<'vale' | 'efectivo'>('vale');
   const [supervisorPinInput, setSupervisorPinInput] = useState('');
+  const { user } = useAuth();
   const { hasPermission } = usePermissions();
   const canVoidInvoices = hasPermission('anular-facturas');
+
+  // Estados para Modificar Factura
+  const [isEditInvoiceOpen, setIsEditInvoiceOpen] = useState(false);
+  const [invoiceToEdit, setInvoiceToEdit] = useState<InvoiceWithCustomerAndBalance | null>(null);
+  const [editStatus, setEditStatus] = useState<string>('');
+  const [editDueDate, setEditDueDate] = useState<string>('');
+  const [editNotes, setEditNotes] = useState<string>('');
+  const [editTotal, setEditTotal] = useState<string>('');
+  const [editReason, setEditReason] = useState<string>('');
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  const handleOpenEditInvoice = (invoice: InvoiceWithCustomerAndBalance) => {
+    setInvoiceToEdit(invoice);
+    setEditStatus(invoice.status);
+    setEditDueDate(invoice.dueDate ? invoice.dueDate.split('T')[0] : '');
+    setEditNotes(invoice.notes || '');
+    setEditTotal(invoice.total || '');
+    setEditReason('');
+    setIsEditInvoiceOpen(true);
+  };
+
+  const handleSaveInvoiceEdit = async () => {
+    if (!invoiceToEdit) return;
+    if (!editReason.trim() || editReason.trim().length < 5) {
+      toast({
+        title: "Motivo Requerido",
+        description: "Debe ingresar una justificación detallada (mínimo 5 caracteres) para registrar la modificación en la Bitácora de Auditoría.",
+        variant: "destructive"
+      });
+      return;
+    }
+
+    setSavingEdit(true);
+    try {
+      const updates = {
+        status: editStatus,
+        dueDate: editDueDate || undefined,
+        notes: editNotes,
+        total: editTotal,
+      };
+
+      const userContext = {
+        userId: user?.id,
+        userName: user?.name || 'Administrador',
+        userRole: user?.role || 'Admin',
+        branchId: invoiceToEdit.branchId,
+        branchName: invoiceToEdit.branchId === 'branch-sucursal-2' ? 'Sucursal 2 (Sujchay)' : 'Casa Matriz',
+        terminalId: invoiceToEdit.terminalId,
+        deviceId: 'WS-POS-LOCAL',
+      };
+
+      const result = await modifyInvoice(
+        invoiceToEdit.customerId,
+        invoiceToEdit.invoice,
+        updates,
+        editReason.trim(),
+        userContext
+      );
+
+      if (!result.success || result.diff.length === 0) {
+        toast({
+          title: "Sin Cambios",
+          description: "No se modificó ningún campo en la factura.",
+        });
+      } else {
+        toast({
+          title: "Factura Modificada",
+          description: `Se modificaron ${result.diff.length} campos en ${invoiceToEdit.invoice} y quedaron registrados en la Bitácora de Auditoría.`,
+        });
+        setIsEditInvoiceOpen(false);
+        cargarFacturas();
+      }
+    } catch (err: any) {
+      toast({
+        title: "Error al modificar factura",
+        description: err.message || "Ocurrió un error al guardar los cambios.",
+        variant: "destructive"
+      });
+    } finally {
+      setSavingEdit(false);
+    }
+  };
 
 
   async function cargarFacturas() {
@@ -199,12 +284,30 @@ export default function PaginaFacturacion() {
   }
 
   const handleCertifyInvoice = async (invoice: InvoiceWithCustomerAndBalance) => {
-    await certifyInvoice(invoice.customerId, invoice.invoice);
-    toast({
-        title: "Factura Certificada",
-        description: `La factura ${invoice.invoice} ha sido marcada como certificada ante la SAT.`,
-    });
-    cargarFacturas();
+    try {
+      const certResult = await certifyInvoice(
+        invoice.customerId, 
+        invoice.invoice, 
+        invoice.branchId,
+        {
+          userId: user?.id,
+          userName: user?.name || 'Administrador',
+          userRole: user?.role || 'Facturación',
+          branchId: invoice.branchId,
+        }
+      );
+      toast({
+          title: "Factura Certificada ante SAT (FEL Digifact)",
+          description: `UUID: ${certResult.authNumber?.slice(0, 8)}... | Serie: ${certResult.batch} | Correlativo: ${certResult.serial} | Establecimiento SAT No. ${certResult.establishmentNumber}.`,
+      });
+      cargarFacturas();
+    } catch (error: any) {
+      toast({
+        title: "Error al certificar ante SAT",
+        description: error.message || "No se pudo emitir la certificación FEL.",
+        variant: "destructive"
+      });
+    }
   };
   
   const handleCancelInvoice = async (invoice: InvoiceWithCustomerAndBalance) => {
@@ -486,9 +589,15 @@ export default function PaginaFacturacion() {
                         <div className="flex items-center gap-1.5">
                           <span>{dte.invoice}</span>
                           <Badge variant="outline" className={`text-[10px] ${dte.branchId === 'branch-sucursal-2' ? 'border-amber-500 text-amber-700 bg-amber-50 dark:bg-amber-950/30 dark:text-amber-300' : 'border-blue-500 text-blue-700 bg-blue-50 dark:bg-blue-950/30 dark:text-blue-300'}`}>
-                            {dte.branchId === 'branch-sucursal-2' ? 'Sujchay' : 'Casa Matriz'}
+                            {dte.branchId === 'branch-sucursal-2' ? 'Sujchay (Est. 2)' : 'Casa Matriz (Est. 1)'}
                           </Badge>
                         </div>
+                        {dte.felUuid && (
+                          <div className="text-[10px] text-emerald-700 dark:text-emerald-400 font-mono mt-0.5 flex items-center gap-1" title={dte.felUuid}>
+                            <span className="font-bold">FEL SAT:</span>
+                            <span className="truncate max-w-[130px]">{dte.felUuid}</span>
+                          </div>
+                        )}
                       </TableCell>
                       <TableCell>{dte.customerName}</TableCell>
                       <TableCell>{dte.date}</TableCell>
@@ -503,6 +612,11 @@ export default function PaginaFacturacion() {
                         )}
                       </TableCell>
                       <TableCell className="text-right space-x-1">
+                        {dte.status !== 'Anulado' && (
+                            <Button variant="outline" size="sm" onClick={() => handleOpenEditInvoice(dte)} className="h-8 gap-1 text-xs text-amber-700 dark:text-amber-400 border-amber-300 dark:border-amber-700/50 hover:bg-amber-50 dark:hover:bg-amber-950/30">
+                                <FileEdit className="mr-1 h-3.5 w-3.5 text-amber-600"/> Modificar
+                            </Button>
+                        )}
                         {['Pagado', 'Certificado', 'Pago Parcial'].includes(dte.status) && (
                             <Button variant="outline" size="sm" onClick={() => handleReturnOrExchange(dte)}>
                                 <ArrowRightLeft className="mr-2 h-4 w-4"/> Cambio/Devolución
@@ -830,6 +944,122 @@ export default function PaginaFacturacion() {
                 <Button onClick={handleConfirmReturnExchange}>Confirmar Cambio/Devolución</Button>
             </DialogFooter>
         </DialogContent>
+    </Dialog>
+
+    {/* Modal para Modificar Factura y Registrar Auditoría Forense */}
+    <Dialog open={isEditInvoiceOpen} onOpenChange={setIsEditInvoiceOpen}>
+      <DialogContent className="max-w-xl">
+        <DialogHeader>
+          <div className="flex items-center gap-2">
+            <FileEdit className="h-5 w-5 text-amber-600" />
+            <DialogTitle>Modificar Factura y Registrar Auditoría</DialogTitle>
+          </div>
+          <DialogDescription className="text-xs">
+            Cualquier cambio en esta factura ({invoiceToEdit?.invoice}) generará una entrada inmutable en la Bitácora de Auditoría con la comparativa antes/después y el motivo ingresado.
+          </DialogDescription>
+        </DialogHeader>
+
+        {invoiceToEdit && (
+          <div className="space-y-4 py-2 text-xs">
+            {/* Cabecera informativa */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 p-3 rounded-lg border bg-muted/40">
+              <div>
+                <span className="text-muted-foreground block text-[10px] uppercase font-semibold">Factura:</span>
+                <span className="font-mono font-bold text-sm text-foreground">{invoiceToEdit.invoice}</span>
+              </div>
+              <div>
+                <span className="text-muted-foreground block text-[10px] uppercase font-semibold">Cliente:</span>
+                <span className="font-medium truncate block">{invoiceToEdit.customerName}</span>
+              </div>
+              <div>
+                <span className="text-muted-foreground block text-[10px] uppercase font-semibold">Sucursal:</span>
+                <span className="font-medium">{invoiceToEdit.branchId === 'branch-sucursal-2' ? 'Sucursal 2 (Sujchay)' : 'Casa Matriz'}</span>
+              </div>
+            </div>
+
+            {/* Campos Editables */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-status" className="text-xs font-semibold">Estado del Documento</Label>
+                <Select value={editStatus} onValueChange={setEditStatus}>
+                  <SelectTrigger id="edit-status">
+                    <SelectValue placeholder="Seleccionar estado" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Pendiente de Pago">Pendiente de Pago</SelectItem>
+                    <SelectItem value="Pago Parcial">Pago Parcial</SelectItem>
+                    <SelectItem value="Pagado">Pagado</SelectItem>
+                    <SelectItem value="Certificado">Certificado (SAT)</SelectItem>
+                    <SelectItem value="Pago en Obra">Pago en Obra</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-duedate" className="text-xs font-semibold">Fecha de Vencimiento (Crédito)</Label>
+                <Input
+                  id="edit-duedate"
+                  type="date"
+                  value={editDueDate}
+                  onChange={(e) => setEditDueDate(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-total" className="text-xs font-semibold">Importe Total Rectificado</Label>
+              <Input
+                id="edit-total"
+                type="text"
+                value={editTotal}
+                onChange={(e) => setEditTotal(e.target.value)}
+                placeholder="Q0.00"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-notes" className="text-xs font-semibold">Notas y Observaciones Comerciales / Fiscales</Label>
+              <Textarea
+                id="edit-notes"
+                rows={2}
+                value={editNotes}
+                onChange={(e) => setEditNotes(e.target.value)}
+                placeholder="Observaciones de entrega, referencias, condiciones acordadas..."
+              />
+            </div>
+
+            {/* Motivo Obligatorio para Auditoría */}
+            <div className="p-3 rounded-lg border border-amber-300 bg-amber-50/60 dark:bg-amber-950/20 space-y-1.5">
+              <div className="flex items-center gap-1.5">
+                <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+                <Label htmlFor="edit-reason" className="text-xs font-bold text-amber-900 dark:text-amber-200">
+                  Justificación Obligatoria para Auditoría *
+                </Label>
+              </div>
+              <p className="text-[11px] text-amber-800 dark:text-amber-300">
+                Especifique la razón comercial o contable del cambio. Esta justificación quedará registrada permanentemente en la bitácora administrativa junto a su usuario ({user?.name || 'Admin'}).
+              </p>
+              <Textarea
+                id="edit-reason"
+                rows={2}
+                value={editReason}
+                onChange={(e) => setEditReason(e.target.value)}
+                placeholder="Ej. Solicitud formal de prórroga de crédito de 15 días aprobada / Corrección en observaciones fiscales..."
+                className="bg-background text-foreground"
+              />
+            </div>
+          </div>
+        )}
+
+        <DialogFooter className="gap-2 sm:gap-0">
+          <Button variant="outline" onClick={() => setIsEditInvoiceOpen(false)} disabled={savingEdit}>
+            Cancelar
+          </Button>
+          <Button onClick={handleSaveInvoiceEdit} disabled={savingEdit} className="bg-amber-600 hover:bg-amber-700 text-white">
+            {savingEdit ? 'Registrando en Auditoría...' : 'Guardar y Registrar en Bitácora'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
     </Dialog>
 
     </>
