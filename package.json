@@ -13,6 +13,7 @@
     "lint:biome:all": "biome check src",
     "format:biome": "biome format --write src/lib/money.ts src/lib/__tests__ scripts e2e",
     "check:secrets": "node scripts/check-secrets.mjs",
+    "backup:export": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/export-backup.ts",
     "check:secrets:all": "node scripts/check-secrets.mjs --all",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
@@ -93,7 +94,9 @@
     "postcss": "^8",
     "prisma": "^6.19.3",
     "tailwindcss": "^3.4.1",
+    "tsx": "^4.23.15",
     "typescript": "^5",
+    "vite": "^8.4.0",
     "vitest": "^5.1.2"
   }
 }
