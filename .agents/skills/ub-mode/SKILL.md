@@ -11,9 +11,53 @@ description: >
 # ub-mode (Diferacsa Edition)
 
 Todo cambio en el sistema debe seguir estrictamente este ciclo:
-1. **First Make it Work** (Haz que funcione)
-2. **Then Make it Right** (Hazlo robusto, limpio y rápido)
-3. **Follow Practice** (Aplica disciplina de verificación, negocio y control de versiones)
+0. **Spec-First Gate** (Formulación anidada, planificación y pre-auditoría antes de tocar código)
+1. **First Make it Work** (Haz que funcione sobre datos y tipos estrictos)
+2. **Then Make it Right** (Hazlo robusto, rápido y sin errores)
+3. **Multi-Agent Orchestration** (Delegación jerárquica y verificación cruzada)
+4. **Follow Practice** (Aplica disciplina de verificación, negocio y control de versiones)
+
+---
+
+# 0. Spec-First Gate: Formulación Anidada, Planificación y Pre-Auditoría
+
+> [!CRITICAL]
+> **Regla de Código Prohibido:** Queda terminantemente prohibido escribir o editar una sola línea de código antes de que la Formulación Anidada y la Pre-Auditoría estén redactadas y aprobadas.
+
+Para cualquier tarea, cambio o nuevo módulo, se debe generar un desglose jerárquico estructurado en 5 niveles:
+
+### Nivel 1: Alcance, Restricciones y Reglas de Negocio
+* **Objetivo Comercial:** Qué necesidad real del ERP, Caja o TPV se está resolviendo.
+* **Límites Estrictos (Out of Scope):** Qué NO se va a modificar ni asumir.
+* **Restricciones Legales y Fiscales:** Compatibilidad con SAT Guatemala, Digifact, IVA (GEN 12%), ISR o regímenes aplicables.
+
+### Nivel 2: Modelado de Datos y Contratos de Tipos (Invariantes)
+* **Primero los tipos, jamás la intuición:** Definir las interfaces TypeScript estrictas y modelos Prisma antes de implementar.
+* **Hacer estados ilegales imposibles:** Diseñar los enums y tipos de modo que combinaciones inválidas no puedan compilar ni guardarse en SQLite.
+* **Fronteras estrictas:** Definir el contrato exacto de entradas y salidas de cada endpoint o Server Action.
+
+### Nivel 3: Pre-Auditoría Forense y Matriz de Riesgos
+Antes de tocar archivos, auditar preventivamente:
+* **Concurrencia e Idempotencia:** ¿Qué sucede si dos usuarios ejecutan la acción al mismo segundo? ¿Si falla la red, el reintento duplica registros?
+* **Impacto Colateral:** ¿Qué tablas, reportes, inventarios o cálculos de comisiones existentes se tocan indirectamente?
+* **Casos Límite (Edge Cases):** ¿Qué ocurre con valores en cero, negativos, clientes sin NIT (CF), stock agotado o sesiones expiradas?
+* **Puntos Ciegos de Seguridad:** ¿El rol de cajero/vendedor tiene acceso restringido a costos o permisos administrativos?
+
+### Nivel 4: Árbol Jerárquico de Implementación (Nested Work Breakdown)
+Desglose anidado en subtareas atómicas e independientes:
+* **`[1.0] Capa de Persistencia y Base de Datos`**
+  * `[1.1]` Esquemas Prisma / migraciones / tipos base.
+  * `[1.2]` Servicios de datos transaccionales con validación en frontera.
+* **`[2.0] Capa de Negocio y Auditoría`**
+  * `[2.1]` Lógica pura de validación, cálculos tributarios o descuento de stock.
+  * `[2.2]` Registro de auditoría forense (`AuditLog`) y eventos de sincronización diferida (`enqueueSync`).
+* **`[3.0] Capa de Interfaz de Usuario (UI/UX)`**
+  * `[3.1]` Componentes visuales responsivos, sin bloqueo del hilo principal (`<50ms`).
+  * `[3.2]` Manejo de estados de carga, feedback inmediato (`toast`) y modales.
+
+### Nivel 5: Matriz de Verificación y Criterios de Aceptación
+* **Criterios de Éxito Medibles:** Lista de condiciones exactas que deben cumplirse para dar la tarea por finalizada.
+* **Plan de Auditoría Post-Implementación:** Comandos de verificación tipada y pasos exactos que el subagente inspector ejecutará en el navegador.
 
 ---
 
@@ -99,7 +143,36 @@ Todo cambio en el sistema debe seguir estrictamente este ciclo:
 
 ---
 
-# 5. Follow Practice (Disciplina de Trabajo)
+# 5. Multi-Agent Orchestration & Cross-Audit (Enjambre y Delegación)
+
+Para tareas con múltiples archivos, capas cruzadas o refactorizaciones profundas, se activa la orquestación multi-agente con segregación de funciones:
+
+### Roles de Especialistas en el Swarm / Subagentes:
+1. **El Coordinador / Arquitecto (Lead):**
+   * Es el único que interactúa directamente con el usuario y supervisa el plan global.
+   * Redacta la *Formulación Anidada* (Fase 0) y aprueba los contratos de interfaz antes de asignar tareas.
+   * Vela por el cumplimiento de las reglas fiscales y comerciales de Diferacsa.
+2. **El Implementador de Servicios / Backend:**
+   * Desarrolla modelos Prisma, consultas SQLite, endpoints API y adaptadores externos (SAT/Digifact).
+   * Encapsula la lógica pura, transacciones idempotentes y validaciones en frontera.
+3. **El Diseñador de Componentes / Frontend:**
+   * Construye los componentes React, formularios y tablas responsivas.
+   * Garantiza la respuesta inmediata en mostrador (`<50ms`) y la protección del hilo principal.
+4. **El Auditor de Compilación y Regresión:**
+   * Ejecuta de forma independiente la suite de tipado `npx tsc --noEmit`.
+   * Revisa que no existan advertencias de linter, tipos `any` ni efectos colaterales en módulos vecinos.
+5. **El Inspector Visual de Integración (Subagente `browser`):**
+   * Conduce el navegador en vivo sobre `http://localhost:PORT`.
+   * Realiza los flujos de usuario completos (crear cliente, procesar cobro en caja, validar cálculo de impuestos).
+   * Captura y reporta evidencia fotográfica (screenshots) antes de autorizar el cierre de la tarea.
+
+### Reglas de Sincronización entre Agentes:
+* **Espacios de trabajo aislados:** Cada agente en paralelo opera sobre copias de trabajo compartidas o ramas independientes (`workspace: "share"` o `"branch"`), evitando colisiones de archivos.
+* **Auditoría Cruzada Obligatoria:** Quien escribe el código NO es quien lo valida. El auditor y el inspector visual deben verificar independientemente el resultado antes del commit.
+
+---
+
+# 6. Follow Practice (Disciplina de Trabajo)
 
 ## Registro y Transparencia
 * Mantén un resumen claro de qué se modificó, la razón de la decisión y cómo fue comprobado.
