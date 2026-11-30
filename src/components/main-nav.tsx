@@ -1,41 +1,32 @@
-"use client"
+'use client';
 
-import Link from "next/link"
-import { usePathname } from "next/navigation"
-import { useState, useEffect } from "react"
 import {
-  LayoutGrid,
-  ShoppingCart,
   Archive,
-  Users,
-  FileText,
-  Receipt,
-  Building2,
-  Settings,
-  Package,
-  ClipboardList,
-  Truck,
-  ChevronRight,
   Banknote,
-  Calculator,
-  DatabaseZap,
-  HardHat,
-  UserCog,
-  Wrench,
   BarChart3,
-} from 'lucide-react'
-import {
-  SidebarGroup,
-  SidebarGroupLabel,
-  SidebarGroupContent,
-  SidebarMenu,
-  SidebarMenuItem,
-  SidebarMenuButton,
-  SidebarMenuSub,
-  SidebarMenuSubItem,
-  SidebarMenuSubButton,
-  useSidebar,
-} from '@/components/ui/sidebar'
+  Building2,
+  Calculator,
+  ChevronRight,
+  ClipboardList,
+  DatabaseZap,
+  FileText,
+  HardHat,
+  LayoutGrid,
+  MonitorCog,
+  Package,
+  Receipt,
+  Settings,
+  ShieldCheck,
+  ShoppingCart,
+  Truck,
+  UserCog,
+  Users,
+  Wrench,
+} from 'lucide-react';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { useEffect, useState } from 'react';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -43,13 +34,24 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
-import { cn } from "@/lib/utils"
-import type { Permission } from "@/lib/auth-service"
-import { UserRole } from "@/lib/user-service"
-import { useAuth } from "@/context/auth-context"
-import { usePermissions } from "@/hooks/use-permissions"
+} from '@/components/ui/dropdown-menu';
+import {
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
+  useSidebar,
+} from '@/components/ui/sidebar';
+import { useAuth } from '@/context/auth-context';
+import { usePermissions } from '@/hooks/use-permissions';
+import type { Permission } from '@/lib/auth-service';
+import { UserRole } from '@/lib/user-service';
+import { cn } from '@/lib/utils';
 
 /**
  * Componente de navegación principal que se muestra en la barra lateral con estilo moderno inspirado en theme.jpeg.
@@ -59,44 +61,129 @@ export function MainNav() {
   const { user } = useAuth();
   const { hasPermission, hasAnyPermission, loading } = usePermissions();
   const { state, isMobile } = useSidebar();
-  const isCollapsed = !isMobile && state === "collapsed";
+  const isCollapsed = !isMobile && state === 'collapsed';
 
   const mainMenuItems = [
-    { href: "/dashboard", label: "Dashboard", icon: LayoutGrid, permission: 'ver-dashboard' as Permission },
-    { href: "/tpv", label: "Punto de Venta", icon: Calculator, permission: 'acceder-tpv' as Permission },
-    { href: "/customers", label: "Clientes", icon: Users, permission: 'ver-clientes' as Permission },
+    {
+      href: '/dashboard',
+      label: 'Dashboard',
+      icon: LayoutGrid,
+      permission: 'ver-dashboard' as Permission,
+    },
+    {
+      href: '/tpv',
+      label: 'Punto de Venta',
+      icon: Calculator,
+      permission: 'acceder-tpv' as Permission,
+    },
+    {
+      href: '/customers',
+      label: 'Clientes',
+      icon: Users,
+      permission: 'ver-clientes' as Permission,
+    },
   ];
 
   const salesSubItems = [
-    { href: "/orders", label: "Pedidos", icon: Package, permission: 'ver-pedidos' as Permission },
-    { href: "/quotes", label: "Presupuestos", icon: ClipboardList, permission: 'ver-presupuestos' as Permission },
-    { href: "/deliveries", label: "Entregas", icon: Truck, permission: 'ver-entregas' as Permission },
-    { href: "/reservations", label: "Apartados y Encargos", icon: HardHat, permission: 'crear-apartados-encargos' as Permission },
-    { href: "/cash-register", label: "Cajero", icon: Banknote, permission: 'acceder-caja' as Permission },
+    { href: '/orders', label: 'Pedidos', icon: Package, permission: 'ver-pedidos' as Permission },
+    {
+      href: '/quotes',
+      label: 'Presupuestos',
+      icon: ClipboardList,
+      permission: 'ver-presupuestos' as Permission,
+    },
+    {
+      href: '/deliveries',
+      label: 'Entregas',
+      icon: Truck,
+      permission: 'ver-entregas' as Permission,
+    },
+    {
+      href: '/reservations',
+      label: 'Apartados y Encargos',
+      icon: HardHat,
+      permission: 'crear-apartados-encargos' as Permission,
+    },
+    {
+      href: '/cash-register',
+      label: 'Cajero',
+      icon: Banknote,
+      permission: 'acceder-caja' as Permission,
+    },
   ];
-  const salesPermissions = salesSubItems.map(item => item.permission);
+  const salesPermissions = salesSubItems.map((item) => item.permission);
 
   const operationsItems = [
-    { href: "/invoicing", label: "Facturación", icon: FileText, permission: 'acceder-facturacion' as Permission },
-    { href: "/purchases", label: "Compras", icon: Receipt, permission: 'ver-compras' as Permission },
-    { href: "/reports", label: "Reportes y Estadísticas", icon: BarChart3, permission: 'ver-reportes' as Permission },
+    {
+      href: '/invoicing',
+      label: 'Facturación',
+      icon: FileText,
+      permission: 'acceder-facturacion' as Permission,
+    },
+    {
+      href: '/purchases',
+      label: 'Compras',
+      icon: Receipt,
+      permission: 'ver-compras' as Permission,
+    },
+    {
+      href: '/reports',
+      label: 'Reportes y Estadísticas',
+      icon: BarChart3,
+      permission: 'ver-reportes' as Permission,
+    },
   ];
 
   const managementItems = [
-    { href: "/inventory", label: "Inventario", icon: Archive, permission: 'ver-inventario' as Permission },
-    { href: "/suppliers", label: "Proveedores", icon: Building2, permission: 'ver-proveedores' as Permission },
-    { href: "/repairs", label: "Taller", icon: Wrench, permission: 'acceder-taller' as Permission },
+    {
+      href: '/inventory',
+      label: 'Inventario',
+      icon: Archive,
+      permission: 'ver-inventario' as Permission,
+    },
+    {
+      href: '/suppliers',
+      label: 'Proveedores',
+      icon: Building2,
+      permission: 'ver-proveedores' as Permission,
+    },
+    { href: '/repairs', label: 'Taller', icon: Wrench, permission: 'acceder-taller' as Permission },
   ];
 
   const settingsSubItems = [
-    { href: "/settings/users", label: "Usuarios y Permisos", icon: UserCog, permission: 'gestionar-usuarios' as Permission },
-    { href: "/settings/maintenance", label: "Mantenimiento", icon: DatabaseZap, permission: 'ejecutar-mantenimiento' as Permission },
+    {
+      href: '/settings/users',
+      label: 'Seguridad, Usuarios y Roles',
+      icon: UserCog,
+      permission: 'gestionar-usuarios' as Permission,
+    },
+    {
+      href: '/settings/audit',
+      label: 'Bitácora de Auditoría',
+      icon: ShieldCheck,
+      permission: 'ver-auditoria' as Permission,
+    },
+    {
+      href: '/settings/terminal',
+      label: 'Terminal Local',
+      icon: MonitorCog,
+      permission: 'configurar-terminal-local' as Permission,
+    },
+    {
+      href: '/settings/maintenance',
+      label: 'Respaldos y Mantenimiento',
+      icon: DatabaseZap,
+      permission: 'ejecutar-mantenimiento' as Permission,
+    },
   ];
-  const settingsPermissions = ['acceder-configuracion' as Permission, ...settingsSubItems.map(item => item.permission)];
+  const settingsPermissions = [
+    'acceder-configuracion' as Permission,
+    ...settingsSubItems.map((item) => item.permission),
+  ];
 
-  const isSalesActive = salesSubItems.some(item => pathname.startsWith(item.href));
+  const isSalesActive = salesSubItems.some((item) => pathname.startsWith(item.href));
   const isSettingsActive = pathname.startsWith('/settings');
-  
+
   const [isSalesOpen, setIsSalesOpen] = useState(isSalesActive);
   const [isSettingsOpen, setIsSettingsOpen] = useState(isSettingsActive);
 
@@ -119,22 +206,27 @@ export function MainNav() {
         <SidebarGroupLabel>Menú Principal</SidebarGroupLabel>
         <SidebarGroupContent>
           <SidebarMenu className="gap-1">
-            {mainMenuItems.map((item) => (
-              hasPermission(item.permission) && (
-                <SidebarMenuItem key={item.href}>
-                  <SidebarMenuButton
-                    asChild
-                    isActive={item.href === "/dashboard" ? pathname === "/dashboard" : pathname.startsWith(item.href)}
-                    tooltip={item.label}
-                  >
-                    <Link href={item.href}>
-                      <item.icon className="w-4.5 h-4.5 flex-shrink-0" />
-                      <span className="group-data-[collapsible=icon]:hidden">{item.label}</span>
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              )
-            ))}
+            {mainMenuItems.map(
+              (item) =>
+                hasPermission(item.permission) && (
+                  <SidebarMenuItem key={item.href}>
+                    <SidebarMenuButton
+                      asChild
+                      isActive={
+                        item.href === '/dashboard'
+                          ? pathname === '/dashboard'
+                          : pathname.startsWith(item.href)
+                      }
+                      tooltip={item.label}
+                    >
+                      <Link href={item.href}>
+                        <item.icon className="w-4.5 h-4.5 flex-shrink-0" />
+                        <span className="group-data-[collapsible=icon]:hidden">{item.label}</span>
+                      </Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ),
+            )}
           </SidebarMenu>
         </SidebarGroupContent>
       </SidebarGroup>
@@ -145,8 +237,8 @@ export function MainNav() {
         <SidebarGroupContent>
           <SidebarMenu className="gap-1">
             {/* Módulo Desplegable de Ventas */}
-            {hasAnyPermission(salesPermissions) && (
-              isCollapsed ? (
+            {hasAnyPermission(salesPermissions) &&
+              (isCollapsed ? (
                 <SidebarMenuItem>
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
@@ -169,22 +261,36 @@ export function MainNav() {
                         <span>Ventas y Finanzas</span>
                       </DropdownMenuLabel>
                       <DropdownMenuSeparator className="my-1 opacity-60" />
-                      {salesSubItems.map((item) => (
-                        hasPermission(item.permission) && (
-                          <DropdownMenuItem key={item.href} asChild className="cursor-pointer rounded-xl py-2 px-2.5 my-0.5 focus:bg-primary/10">
-                            <Link
-                              href={item.href}
-                              className={cn(
-                                "flex items-center gap-2.5 w-full text-xs font-medium transition-colors",
-                                pathname.startsWith(item.href) ? "text-primary font-bold bg-primary/10" : "text-foreground hover:text-primary"
-                              )}
+                      {salesSubItems.map(
+                        (item) =>
+                          hasPermission(item.permission) && (
+                            <DropdownMenuItem
+                              key={item.href}
+                              asChild
+                              className="cursor-pointer rounded-xl py-2 px-2.5 my-0.5 focus:bg-primary/10"
                             >
-                              <item.icon className={cn("w-4 h-4 flex-shrink-0", pathname.startsWith(item.href) ? "text-primary" : "text-muted-foreground")} />
-                              <span>{item.label}</span>
-                            </Link>
-                          </DropdownMenuItem>
-                        )
-                      ))}
+                              <Link
+                                href={item.href}
+                                className={cn(
+                                  'flex items-center gap-2.5 w-full text-xs font-medium transition-colors',
+                                  pathname.startsWith(item.href)
+                                    ? 'text-primary font-bold bg-primary/10'
+                                    : 'text-foreground hover:text-primary',
+                                )}
+                              >
+                                <item.icon
+                                  className={cn(
+                                    'w-4 h-4 flex-shrink-0',
+                                    pathname.startsWith(item.href)
+                                      ? 'text-primary'
+                                      : 'text-muted-foreground',
+                                  )}
+                                />
+                                <span>{item.label}</span>
+                              </Link>
+                            </DropdownMenuItem>
+                          ),
+                      )}
                     </DropdownMenuContent>
                   </DropdownMenu>
                 </SidebarMenuItem>
@@ -201,47 +307,56 @@ export function MainNav() {
                           <ShoppingCart className="w-4.5 h-4.5 flex-shrink-0" />
                           <span className="group-data-[collapsible=icon]:hidden">Ventas</span>
                         </div>
-                        <ChevronRight className={cn("h-4 w-4 transition-transform duration-200 text-muted-foreground group-data-[collapsible=icon]:hidden", isSalesOpen && "rotate-90 text-primary")} />
+                        <ChevronRight
+                          className={cn(
+                            'h-4 w-4 transition-transform duration-200 text-muted-foreground group-data-[collapsible=icon]:hidden',
+                            isSalesOpen && 'rotate-90 text-primary',
+                          )}
+                        />
                       </SidebarMenuButton>
                     </CollapsibleTrigger>
                     <CollapsibleContent>
                       <SidebarMenuSub className="my-1 border-l-2 border-primary/20">
-                        {salesSubItems.map((item) => (
-                          hasPermission(item.permission) && (
-                            <SidebarMenuSubItem key={item.href}>
-                              <SidebarMenuSubButton asChild isActive={pathname.startsWith(item.href)}>
-                                <Link href={item.href}>
-                                  <item.icon className="w-4 h-4 flex-shrink-0" />
-                                  <span>{item.label}</span>
-                                </Link>
-                              </SidebarMenuSubButton>
-                            </SidebarMenuSubItem>
-                          )
-                        ))}
+                        {salesSubItems.map(
+                          (item) =>
+                            hasPermission(item.permission) && (
+                              <SidebarMenuSubItem key={item.href}>
+                                <SidebarMenuSubButton
+                                  asChild
+                                  isActive={pathname.startsWith(item.href)}
+                                >
+                                  <Link href={item.href}>
+                                    <item.icon className="w-4 h-4 flex-shrink-0" />
+                                    <span>{item.label}</span>
+                                  </Link>
+                                </SidebarMenuSubButton>
+                              </SidebarMenuSubItem>
+                            ),
+                        )}
                       </SidebarMenuSub>
                     </CollapsibleContent>
                   </SidebarMenuItem>
                 </Collapsible>
-              )
-            )}
+              ))}
 
             {/* Facturación y Compras */}
-            {operationsItems.map((item) => (
-              hasPermission(item.permission) && (
-                <SidebarMenuItem key={item.href}>
-                  <SidebarMenuButton
-                    asChild
-                    isActive={pathname.startsWith(item.href)}
-                    tooltip={item.label}
-                  >
-                    <Link href={item.href}>
-                      <item.icon className="w-4.5 h-4.5 flex-shrink-0" />
-                      <span className="group-data-[collapsible=icon]:hidden">{item.label}</span>
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              )
-            ))}
+            {operationsItems.map(
+              (item) =>
+                hasPermission(item.permission) && (
+                  <SidebarMenuItem key={item.href}>
+                    <SidebarMenuButton
+                      asChild
+                      isActive={pathname.startsWith(item.href)}
+                      tooltip={item.label}
+                    >
+                      <Link href={item.href}>
+                        <item.icon className="w-4.5 h-4.5 flex-shrink-0" />
+                        <span className="group-data-[collapsible=icon]:hidden">{item.label}</span>
+                      </Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ),
+            )}
           </SidebarMenu>
         </SidebarGroupContent>
       </SidebarGroup>
@@ -251,22 +366,23 @@ export function MainNav() {
         <SidebarGroupLabel>Gestión y Stock</SidebarGroupLabel>
         <SidebarGroupContent>
           <SidebarMenu className="gap-1">
-            {managementItems.map((item) => (
-              hasPermission(item.permission) && (
-                <SidebarMenuItem key={item.href}>
-                  <SidebarMenuButton
-                    asChild
-                    isActive={pathname.startsWith(item.href)}
-                    tooltip={item.label}
-                  >
-                    <Link href={item.href}>
-                      <item.icon className="w-4.5 h-4.5 flex-shrink-0" />
-                      <span className="group-data-[collapsible=icon]:hidden">{item.label}</span>
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              )
-            ))}
+            {managementItems.map(
+              (item) =>
+                hasPermission(item.permission) && (
+                  <SidebarMenuItem key={item.href}>
+                    <SidebarMenuButton
+                      asChild
+                      isActive={pathname.startsWith(item.href)}
+                      tooltip={item.label}
+                    >
+                      <Link href={item.href}>
+                        <item.icon className="w-4.5 h-4.5 flex-shrink-0" />
+                        <span className="group-data-[collapsible=icon]:hidden">{item.label}</span>
+                      </Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ),
+            )}
           </SidebarMenu>
         </SidebarGroupContent>
       </SidebarGroup>
@@ -276,8 +392,8 @@ export function MainNav() {
         <SidebarGroupLabel>Sistema</SidebarGroupLabel>
         <SidebarGroupContent>
           <SidebarMenu className="gap-1">
-            {hasAnyPermission(settingsPermissions) && (
-              isCollapsed ? (
+            {hasAnyPermission(settingsPermissions) &&
+              (isCollapsed ? (
                 <SidebarMenuItem>
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
@@ -301,35 +417,59 @@ export function MainNav() {
                       </DropdownMenuLabel>
                       <DropdownMenuSeparator className="my-1 opacity-60" />
                       {hasPermission('acceder-configuracion') && (
-                        <DropdownMenuItem asChild className="cursor-pointer rounded-xl py-2 px-2.5 my-0.5 focus:bg-primary/10">
+                        <DropdownMenuItem
+                          asChild
+                          className="cursor-pointer rounded-xl py-2 px-2.5 my-0.5 focus:bg-primary/10"
+                        >
                           <Link
                             href="/settings"
                             className={cn(
-                              "flex items-center gap-2.5 w-full text-xs font-medium transition-colors",
-                              pathname === '/settings' ? "text-primary font-bold bg-primary/10" : "text-foreground hover:text-primary"
+                              'flex items-center gap-2.5 w-full text-xs font-medium transition-colors',
+                              pathname === '/settings'
+                                ? 'text-primary font-bold bg-primary/10'
+                                : 'text-foreground hover:text-primary',
                             )}
                           >
-                            <Settings className={cn("w-4 h-4 flex-shrink-0", pathname === '/settings' ? "text-primary" : "text-muted-foreground")} />
+                            <Settings
+                              className={cn(
+                                'w-4 h-4 flex-shrink-0',
+                                pathname === '/settings' ? 'text-primary' : 'text-muted-foreground',
+                              )}
+                            />
                             <span>General</span>
                           </Link>
                         </DropdownMenuItem>
                       )}
-                      {settingsSubItems.map((item) => (
-                        hasPermission(item.permission) && (
-                          <DropdownMenuItem key={item.href} asChild className="cursor-pointer rounded-xl py-2 px-2.5 my-0.5 focus:bg-primary/10">
-                            <Link
-                              href={item.href}
-                              className={cn(
-                                "flex items-center gap-2.5 w-full text-xs font-medium transition-colors",
-                                pathname.startsWith(item.href) ? "text-primary font-bold bg-primary/10" : "text-foreground hover:text-primary"
-                              )}
+                      {settingsSubItems.map(
+                        (item) =>
+                          hasPermission(item.permission) && (
+                            <DropdownMenuItem
+                              key={item.href}
+                              asChild
+                              className="cursor-pointer rounded-xl py-2 px-2.5 my-0.5 focus:bg-primary/10"
                             >
-                              <item.icon className={cn("w-4 h-4 flex-shrink-0", pathname.startsWith(item.href) ? "text-primary" : "text-muted-foreground")} />
-                              <span>{item.label}</span>
-                            </Link>
-                          </DropdownMenuItem>
-                        )
-                      ))}
+                              <Link
+                                href={item.href}
+                                className={cn(
+                                  'flex items-center gap-2.5 w-full text-xs font-medium transition-colors',
+                                  pathname.startsWith(item.href)
+                                    ? 'text-primary font-bold bg-primary/10'
+                                    : 'text-foreground hover:text-primary',
+                                )}
+                              >
+                                <item.icon
+                                  className={cn(
+                                    'w-4 h-4 flex-shrink-0',
+                                    pathname.startsWith(item.href)
+                                      ? 'text-primary'
+                                      : 'text-muted-foreground',
+                                  )}
+                                />
+                                <span>{item.label}</span>
+                              </Link>
+                            </DropdownMenuItem>
+                          ),
+                      )}
                     </DropdownMenuContent>
                   </DropdownMenu>
                 </SidebarMenuItem>
@@ -344,9 +484,16 @@ export function MainNav() {
                       >
                         <div className="flex items-center gap-2.5 group-data-[collapsible=icon]:gap-0">
                           <Settings className="w-4.5 h-4.5 flex-shrink-0" />
-                          <span className="group-data-[collapsible=icon]:hidden">Configuración</span>
+                          <span className="group-data-[collapsible=icon]:hidden">
+                            Configuración
+                          </span>
                         </div>
-                        <ChevronRight className={cn("h-4 w-4 transition-transform duration-200 text-muted-foreground group-data-[collapsible=icon]:hidden", isSettingsOpen && "rotate-90 text-primary")} />
+                        <ChevronRight
+                          className={cn(
+                            'h-4 w-4 transition-transform duration-200 text-muted-foreground group-data-[collapsible=icon]:hidden',
+                            isSettingsOpen && 'rotate-90 text-primary',
+                          )}
+                        />
                       </SidebarMenuButton>
                     </CollapsibleTrigger>
                     <CollapsibleContent>
@@ -360,24 +507,27 @@ export function MainNav() {
                             </SidebarMenuSubButton>
                           </SidebarMenuSubItem>
                         )}
-                        {settingsSubItems.map((item) => (
-                          hasPermission(item.permission) && (
-                            <SidebarMenuSubItem key={item.href}>
-                              <SidebarMenuSubButton asChild isActive={pathname.startsWith(item.href)}>
-                                <Link href={item.href}>
-                                  <item.icon className="w-4 h-4 flex-shrink-0" />
-                                  <span>{item.label}</span>
-                                </Link>
-                              </SidebarMenuSubButton>
-                            </SidebarMenuSubItem>
-                          )
-                        ))}
+                        {settingsSubItems.map(
+                          (item) =>
+                            hasPermission(item.permission) && (
+                              <SidebarMenuSubItem key={item.href}>
+                                <SidebarMenuSubButton
+                                  asChild
+                                  isActive={pathname.startsWith(item.href)}
+                                >
+                                  <Link href={item.href}>
+                                    <item.icon className="w-4 h-4 flex-shrink-0" />
+                                    <span>{item.label}</span>
+                                  </Link>
+                                </SidebarMenuSubButton>
+                              </SidebarMenuSubItem>
+                            ),
+                        )}
                       </SidebarMenuSub>
                     </CollapsibleContent>
                   </SidebarMenuItem>
                 </Collapsible>
-              )
-            )}
+              ))}
           </SidebarMenu>
         </SidebarGroupContent>
       </SidebarGroup>

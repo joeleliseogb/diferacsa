@@ -1,4 +1,4 @@
-// Prisma Schema para Diferacsa ERP & TPV Multi-Sucursal
+// Prisma Schema para Diferacsa ERP & TPV Multi-Empresa / Multi-Sucursal (v2.0)
 
 generator client {
   provider = "prisma-client-js"
@@ -6,7 +6,30 @@ generator client {
 
 datasource db {
   provider = "sqlite"
-  url      = "file:./diferacsa.db"
+  url      = env("DATABASE_URL")
+}
+
+// ----------------------------------------------------
+// 0. ENTIDAD LEGAL MULTI-EMPRESA (HOLDING / EMPRESAS)
+// ----------------------------------------------------
+
+model Company {
+  id              String           @id @default(cuid())
+  code            String           @unique // ej. "DIFERACSA"
+  legalName       String           // Razón social legal registrada ante SAT
+  tradeName       String           // Nombre comercial
+  taxId           String           // NIT emisor sin guiones
+  ivaAffiliation  String           @default("GEN") // "GEN" | "PEQ"
+  fraseTipo       String           @default("1")
+  fraseEscenario  String           @default("2")
+  currency        String           @default("GTQ")
+  fiscalProvider  String           @default("DIGIFACT_GT")
+  fiscalEnv       String           @default("test") // "test" | "production"
+  credentialAlias String           @default("DIGIFACT_DEFAULT")
+  branches        Branch[]
+  fiscalDocuments FiscalDocument[]
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
 }
 
 // ----------------------------------------------------
@@ -14,32 +37,45 @@ datasource db {
 // ----------------------------------------------------
 
 model Branch {
-  id          String      @id @default(cuid())
-  code        String      @unique // e.g. "MATRIZ", "SUCURSAL-2"
-  name        String      // "Casa Matriz - Ferretería González"
-  address     String?
-  phone       String?
-  isMain      Boolean     @default(false)
-  warehouses  Warehouse[]
-  invoices    Invoice[]
-  purchases   Purchase[]
-  users       User[]
-  transfersFrom StockTransfer[] @relation("TransferOrigin")
-  transfersTo   StockTransfer[] @relation("TransferDest")
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime    @updatedAt
+  id                     String           @id @default(cuid())
+  companyId              String?
+  company                Company?         @relation(fields: [companyId], references: [id])
+  code                   String           @unique // e.g. "MATRIZ", "SUCURSAL-2"
+  name                   String           // "Casa Matriz - Ferretería González"
+  address                String?
+  phone                  String?
+  isMain                 Boolean          @default(false)
+  satEstablishmentNumber Int              @default(1)
+  fiscalAddress          String?
+  postalCode             String?
+  municipality           String?
+  department             String?
+  defaultInvoiceSeries   String?
+  warehouses             Warehouse[]
+  invoices               Invoice[]
+  purchases              Purchase[]
+  users                  User[]
+  fiscalDocuments        FiscalDocument[]
+  inventoryMoves         InventoryMove[]
+  transfersFrom          StockTransfer[]  @relation("TransferOrigin")
+  transfersTo            StockTransfer[]  @relation("TransferDest")
+  createdAt              DateTime         @default(now())
+  updatedAt              DateTime         @updatedAt
 }
 
 model Warehouse {
-  id          String         @id @default(cuid())
-  branchId    String
-  branch      Branch         @relation(fields: [branchId], references: [id], onDelete: Cascade)
-  code        String         // "BOD-1", "SALA-VENTAS"
-  name        String         // "Bodega Principal / Sala de Ventas"
-  isDefault   Boolean        @default(false)
-  stocks      ProductStock[]
-  createdAt   DateTime       @default(now())
-  updatedAt   DateTime       @updatedAt
+  id                  String              @id @default(cuid())
+  branchId            String
+  branch              Branch              @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  code                String              // "BOD-1", "SALA-VENTAS"
+  name                String              // "Bodega Principal / Sala de Ventas"
+  isDefault           Boolean             @default(false)
+  stocks              ProductStock[]
+  inventoryMoves      InventoryMove[]
+  transferItemsOrigin StockTransferItem[] @relation("TransferItemOrigin")
+  transferItemsDest   StockTransferItem[] @relation("TransferItemDest")
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
 
   @@unique([branchId, code])
 }
@@ -49,29 +85,35 @@ model Warehouse {
 // ----------------------------------------------------
 
 model Category {
-  id          Int       @id
-  name        String    @unique
-  products    Product[]
+  id       Int       @id
+  name     String    @unique
+  products Product[]
 }
 
 model Product {
-  id          String         @id // e.g. "Prod10"
-  sku         String         // e.g. "CEM5800"
-  barcode     String?
-  name        String
-  description String?
-  images      String?
-  categoryId  Int?
-  category    Category?      @relation(fields: [categoryId], references: [id])
-  originBranchId String?     @default("branch-matriz")
-  taxRate     Float          @default(0.12)
-  isService   Boolean        @default(false)
-  salesCount  Float          @default(0)
-  stocks      ProductStock[]
-  prices      ProductPrice[]
-  purchaseItems PurchaseItem[]
-  createdAt   DateTime       @default(now())
-  updatedAt   DateTime       @updatedAt
+  id               String              @id // e.g. "Prod10"
+  sku              String              // e.g. "CEM5800"
+  barcode          String?
+  name             String
+  description      String?
+  images           String?
+  categoryId       Int?
+  category         Category?           @relation(fields: [categoryId], references: [id])
+  originBranchId   String?             @default("branch-matriz")
+  taxRate          Float               @default(0.12)
+  isService        Boolean             @default(false)
+  salesCount       Float               @default(0)
+  averageCost      String              @default("0.000000")
+  lastPurchaseCost String?
+  lastPurchaseDate DateTime?
+  leadTimeDays     Int?
+  stocks           ProductStock[]
+  prices           ProductPrice[]
+  purchaseItems    PurchaseItem[]
+  inventoryMoves   InventoryMove[]
+  transferItems    StockTransferItem[]
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
 
   @@index([sku])
   @@index([name])
@@ -92,12 +134,12 @@ model ProductStock {
 }
 
 model ProductPrice {
-  id          String   @id @default(cuid())
-  productId   String
-  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
-  tierName    String   // "Normal", "Mayorista", "Especial"
-  price       Float
-  updatedAt   DateTime @updatedAt
+  id        String   @id @default(cuid())
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  tierName  String   // "Normal", "Mayorista", "Especial"
+  price     Float
+  updatedAt DateTime @updatedAt
 
   @@unique([productId, tierName])
 }
@@ -107,31 +149,31 @@ model ProductPrice {
 // ----------------------------------------------------
 
 model Customer {
-  id               String    @id
-  code             String?
-  name             String
-  fiscalName       String?
-  nit              String?
-  email            String?
-  phone            String?
-  address          String?
-  creditLimit      Float     @default(0)
-  currentBalance   Float     @default(0)
-  hasCredit        Boolean   @default(false)
-  maxDiscount      Float     @default(0)
-  priceTier        String    @default("Normal")
-  originBranchId   String?   @default("branch-matriz")
-  invoices         Invoice[]
-  creditMovements  CustomerCreditMovement[]
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
+  id              String                   @id
+  code            String?
+  name            String
+  fiscalName      String?
+  nit             String?
+  email           String?
+  phone           String?
+  address         String?
+  creditLimit     Float                    @default(0)
+  currentBalance  Float                    @default(0)
+  hasCredit       Boolean                  @default(false)
+  maxDiscount     Float                    @default(0)
+  priceTier       String                   @default("Normal")
+  originBranchId  String?                  @default("branch-matriz")
+  invoices        Invoice[]
+  creditMovements CustomerCreditMovement[]
+  createdAt       DateTime                 @default(now())
+  updatedAt       DateTime                 @updatedAt
 
   @@index([name])
   @@index([nit])
 }
 
 model Supplier {
-  id             String   @id
+  id             String     @id
   name           String
   contactPerson  String?
   nit            String?
@@ -142,46 +184,56 @@ model Supplier {
   hasCredit      Boolean    @default(false)
   purchases      Purchase[]
   createdAt      DateTime   @default(now())
-  updatedAt      DateTime @updatedAt
+  updatedAt      DateTime   @updatedAt
 
   @@index([name])
 }
 
 // ----------------------------------------------------
-// 4. VENTAS, FACTURAS Y TRASLADOS ENTRE SUCURSALES
+// 4. VENTAS, FACTURAS, MOTOR FEL Y KARDEX
 // ----------------------------------------------------
 
 model Invoice {
-  id             String        @id
-  branchId       String
-  branch         Branch        @relation(fields: [branchId], references: [id])
-  invoiceNumber  String
-  customerId     String?
-  customer       Customer?     @relation(fields: [customerId], references: [id])
-  date           DateTime      @default(now())
-  total          Float
-  balance        Float         @default(0)
-  isCredit       Boolean       @default(false)
-  isCancelled    Boolean       @default(false)
-  cashierName    String?
-  items          InvoiceItem[]
-  creditMovements CustomerCreditMovement[]
-  deliveries     Delivery[]
-  createdAt      DateTime      @default(now())
+  id                   String                   @id
+  idempotencyKey       String?                  @unique
+  branchId             String
+  branch               Branch                   @relation(fields: [branchId], references: [id])
+  warehouseId          String?
+  invoiceNumber        String
+  customerId           String?
+  customer             Customer?                @relation(fields: [customerId], references: [id])
+  date                 DateTime                 @default(now())
+  total                Float
+  balance              Float                    @default(0)
+  isCredit             Boolean                  @default(false)
+  isCancelled          Boolean                  @default(false)
+  cashierName          String?
+  sellerId             String?
+  sellerName           String?
+  closerId             String?
+  closerName           String?
+  commissionPolicy     String?
+  originatorCommission String                   @default("0.00")
+  closerCommission     String                   @default("0.00")
+  items                InvoiceItem[]
+  fiscalDocuments      FiscalDocument[]
+  creditMovements      CustomerCreditMovement[]
+  deliveries           Delivery[]
+  createdAt            DateTime                 @default(now())
 
   @@index([branchId])
   @@index([date])
 }
 
 model InvoiceItem {
-  id         String   @id @default(cuid())
-  invoiceId  String
-  invoice    Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-  productId  String
-  quantity   Float
-  price      Float
-  total      Float
-  discount   Float    @default(0)
+  id            String         @id @default(cuid())
+  invoiceId     String
+  invoice       Invoice        @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  productId     String
+  quantity      Float
+  price         Float
+  total         Float
+  discount      Float          @default(0)
   deliveryItems DeliveryItem[]
   creditNotes   CreditNote[]
 
@@ -189,23 +241,97 @@ model InvoiceItem {
   @@index([invoiceId])
 }
 
+model FiscalDocument {
+  id                  String    @id @default(cuid())
+  companyId           String
+  company             Company   @relation(fields: [companyId], references: [id])
+  branchId            String
+  branch              Branch    @relation(fields: [branchId], references: [id])
+  invoiceId           String?
+  invoice             Invoice?  @relation(fields: [invoiceId], references: [id])
+  creditNoteId        String?
+  docType             String    // "FACT" | "FCAM" | "NCRE" | "NDEB" | "FESP" | "NABN"
+  status              String    // "CERTIFYING" | "CERTIFIED" | "CONTINGENCY_PENDING" | "UNCERTAIN_PENDING_CHECK" | "CANCELLING" | "CANCELLED" | "REJECTED"
+  internalReference   String    @unique
+  contingencyAccessNo String?
+  satUuid             String?   @unique
+  satSerie            String?
+  satSerial           String?
+  satCertifiedAt      DateTime?
+  satAckStatus        String?   // "ACEPTADO_SAT" | "PENDIENTE_SAT" | "RECHAZADO_SAT"
+  satFcid             String?
+  issuerTaxId         String
+  establishmentNumber Int
+  receiverTaxId       String
+  receiverIdType      String    @default("NIT") // "NIT" | "CUI" | "CF" | "EXT"
+  receiverName        String
+  currency            String    @default("GTQ")
+  subtotal            String
+  ivaAmount           String
+  totalAmount         String
+  originSatUuid       String?
+  cancellationReason  String?
+  cancelledAt         DateTime?
+  xmlPath             String?
+  xmlSha256           String?
+  cancelXmlPath       String?
+  cancelXmlSha256     String?
+  lastError           String?
+  retryCount          Int       @default(0)
+  nextRetryAt         DateTime?
+  lockedUntil         DateTime?
+  issuedAt            DateTime
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@unique([issuerTaxId, contingencyAccessNo])
+  @@index([invoiceId])
+  @@index([status, nextRetryAt, lockedUntil])
+  @@index([branchId, issuedAt])
+}
+
+model InventoryMove {
+  id             String    @id @default(cuid())
+  idempotencyKey String    @unique
+  branchId       String
+  branch         Branch    @relation(fields: [branchId], references: [id])
+  warehouseId    String
+  warehouse      Warehouse @relation(fields: [warehouseId], references: [id])
+  productId      String
+  product        Product   @relation(fields: [productId], references: [id])
+  moveType       String    // "SALE_OUT" | "PURCHASE_IN" | "TRANSFER_OUT" | "TRANSFER_IN" | "RETURN_IN" | "ADJUSTMENT"
+  quantityDelta  Float
+  stockBefore    Float
+  stockAfter     Float
+  unitCost       String    @default("0.000000")
+  referenceType  String    // "Invoice" | "Purchase" | "StockTransfer" | "CreditNote" | "Adjustment"
+  referenceId    String
+  userId         String?
+  user           User?     @relation(fields: [userId], references: [id])
+  authorizedBy   String?
+  createdAt      DateTime  @default(now())
+
+  @@index([productId, warehouseId, createdAt])
+  @@index([referenceType, referenceId])
+}
+
 model Purchase {
-  id             String         @id
-  branchId       String         @default("branch-matriz")
-  branch         Branch         @relation(fields: [branchId], references: [id])
-  orderNumber    String         // e.g. "OC-001" o NoComprobante
-  supplierId     String
-  supplier       Supplier       @relation(fields: [supplierId], references: [id])
-  date           DateTime       @default(now())
-  total          Float
-  isCredit       Boolean        @default(false)
-  credit         Float?         @default(0)
-  isCancelled    Boolean        @default(false)
-  status         String         @default("Recibido") // "Pendiente", "Recibido", "Pagado", "Cancelado"
-  notes          String?
-  items          PurchaseItem[]
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
+  id          String         @id
+  branchId    String         @default("branch-matriz")
+  branch      Branch         @relation(fields: [branchId], references: [id])
+  orderNumber String         // e.g. "OC-001" o NoComprobante
+  supplierId  String
+  supplier    Supplier       @relation(fields: [supplierId], references: [id])
+  date        DateTime       @default(now())
+  total       Float
+  isCredit    Boolean        @default(false)
+  credit      Float?         @default(0)
+  isCancelled Boolean        @default(false)
+  status      String         @default("Recibido") // "Pendiente", "Recibido", "Pagado", "Cancelado"
+  notes       String?
+  items       PurchaseItem[]
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
 
   @@index([branchId])
   @@index([supplierId])
@@ -228,40 +354,74 @@ model PurchaseItem {
 }
 
 model StockTransfer {
-  id             String         @id @default(cuid())
-  fromBranchId   String
-  fromBranch     Branch         @relation("TransferOrigin", fields: [fromBranchId], references: [id])
-  toBranchId     String
-  toBranch       Branch         @relation("TransferDest", fields: [toBranchId], references: [id])
-  status         String         @default("EN_TRANSITO") // "SOLICITADO", "EN_TRANSITO", "RECIBIDO", "CANCELADO"
-  notes          String?
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
+  id           String              @id @default(cuid())
+  fromBranchId String
+  fromBranch   Branch              @relation("TransferOrigin", fields: [fromBranchId], references: [id])
+  toBranchId   String
+  toBranch     Branch              @relation("TransferDest", fields: [toBranchId], references: [id])
+  status       String              @default("EN_TRANSITO") // "SOLICITADO", "EN_TRANSITO", "RECIBIDO", "CANCELADO"
+  notes        String?
+  items        StockTransferItem[]
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+}
+
+model StockTransferItem {
+  id               String        @id @default(cuid())
+  transferId       String
+  transfer         StockTransfer @relation(fields: [transferId], references: [id], onDelete: Cascade)
+  productId        String
+  product          Product       @relation(fields: [productId], references: [id])
+  fromWarehouseId  String
+  fromWarehouse    Warehouse     @relation("TransferItemOrigin", fields: [fromWarehouseId], references: [id])
+  toWarehouseId    String
+  toWarehouse      Warehouse     @relation("TransferItemDest", fields: [toWarehouseId], references: [id])
+  quantitySent     Float
+  quantityReceived Float         @default(0)
+  unitCost         String        @default("0.000000")
+
+  @@index([transferId])
+  @@index([productId])
 }
 
 // ----------------------------------------------------
-// 5. USUARIOS, ROLES Y ACCESOS POR SUCURSAL
+// 5. USUARIOS, ROLES, RBAC Y ACCESOS POR SUCURSAL
 // ----------------------------------------------------
 
 model User {
-  id             String    @id
-  username       String    @unique
+  id             String          @id
+  username       String          @unique
   name           String
-  email          String    @unique
-  role           String    // "Admin", "Gerente General", "Gerente de Ventas", "Vendedor", "Contable", "Digitador de Compras", "Bodeguero"
-  branchId       String    @default("branch-matriz")
-  branch         Branch    @relation(fields: [branchId], references: [id])
-  pin            String    @default("1234")
-  password       String    @default("admin")
-  baseSalary     Float?    @default(3650.00) // Sueldo Ordinario (Q)
-  bonusIncentive Float?    @default(250.00)  // Bonificación Incentivo Ley D. 78-89 (Q)
-  commissionRate Float?    @default(1.5)     // % Comisión de ventas (ej: 1.5% o 2.0%)
-  commissionType String?   @default("sales_total") // "sales_total" o "gross_margin"
+  email          String          @unique
+  role           String          // "Admin", "Gerente General", "Gerente de Ventas", "Vendedor", "Cajero", "Contable", etc.
+  branchId       String          @default("branch-matriz")
+  branch         Branch          @relation(fields: [branchId], references: [id])
+  branchScope    String          @default("own_branch") // "own_branch" | "all_branches"
+  isActive       Boolean         @default(true)
+  tokenVersion   Int             @default(1)
+  pin            String
+  password       String
+  baseSalary     Float?          @default(3650.00) // Sueldo Ordinario (Q)
+  bonusIncentive Float?          @default(250.00)  // Bonificación Incentivo Ley D. 78-89 (Q)
+  commissionRate Float?          @default(1.5)     // % Comisión de ventas
+  commissionType String?         @default("sales_total") // "sales_total" o "gross_margin"
   hiringDate     DateTime?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  inventoryMoves InventoryMove[]
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
 
   @@index([branchId])
+}
+
+model RolePermission {
+  id         String   @id @default(cuid())
+  role       String
+  permission String
+  granted    Boolean  @default(true)
+  updatedAt  DateTime @updatedAt
+
+  @@unique([role, permission])
+  @@index([role])
 }
 
 // ----------------------------------------------------
@@ -289,19 +449,19 @@ model UnitConversion {
 // ----------------------------------------------------
 
 model CustomerCreditMovement {
-  id          String    @id
-  customerId  String
-  customer    Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  invoiceId   String?
-  invoice     Invoice?  @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
-  branchId    String?   @default("branch-matriz")
-  date        DateTime  @default(now())
-  reason      String?
-  debit       Float     @default(0)
-  credit      Float     @default(0)
-  balance     Float     @default(0)
-  userName    String?
-  createdAt   DateTime  @default(now())
+  id         String   @id
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  invoiceId  String?
+  invoice    Invoice? @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  branchId   String?  @default("branch-matriz")
+  date       DateTime @default(now())
+  reason     String?
+  debit      Float    @default(0)
+  credit     Float    @default(0)
+  balance    Float    @default(0)
+  userName   String?
+  createdAt  DateTime @default(now())
 
   @@index([customerId])
   @@index([invoiceId])
@@ -374,7 +534,7 @@ model SyncQueue {
   action       String    // "UPSERT" | "DELETE"
   entityId     String
   payload      String    // JSON serializado del registro completo
-  originBranch String    @default("MATRIZ") // "MATRIZ", "SUCURSAL-2", etc.
+  originBranch String    @default("MATRIZ")
   status       String    @default("PENDING") // "PENDING", "SYNCED", "FAILED"
   retryCount   Int       @default(0)
   errorMessage String?
@@ -402,22 +562,22 @@ model SyncCheckpoint {
 // ----------------------------------------------------
 
 model AuditLog {
-  id           String    @id @default(uuid())
-  timestamp    DateTime  @default(now())
+  id           String   @id @default(uuid())
+  timestamp    DateTime @default(now())
   userId       String?
   userName     String
   userRole     String
-  branchId     String?   @default("branch-matriz")
-  branchName   String?   @default("Casa Matriz")
+  branchId     String?  @default("branch-matriz")
+  branchName   String?  @default("Casa Matriz")
   terminalId   String?
   terminalName String?
   deviceId     String?
-  module       String    // "TPV", "Caja", "Facturación", "Inventario", "Crédito", "Seguridad", "Configuración"
-  action       String    // "VENTA_EMITIDA", "VENTA_APARCADA", "VENTA_RETOMADA", "FACTURA_ANULADA", "PRECIO_MODIFICADO", "CREDITO_AUTORIZADO", etc.
-  severity     String    @default("INFO") // "INFO", "WARNING", "CRITICAL", "SECURITY"
+  module       String
+  action       String
+  severity     String   @default("INFO") // "INFO", "WARNING", "CRITICAL", "SECURITY"
   description  String
-  metadata     String?   // JSON serializado
-  authorizedBy String?   // Supervisor que autorizó con PIN si fue una excepción
+  metadata     String?
+  authorizedBy String?
 
   @@index([timestamp])
   @@index([userId])
@@ -425,4 +585,3 @@ model AuditLog {
   @@index([module])
   @@index([severity])
 }
-

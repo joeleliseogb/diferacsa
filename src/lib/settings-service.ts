@@ -1,12 +1,10 @@
-
-
 'use client';
 
-import { doc, getDoc, setDoc } from "firebase/firestore";
+import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { allPermissions, type Permission } from './auth-service';
 import { db } from './firebase';
-import { type Permission, allPermissions } from "./auth-service";
-import { type UserRole } from "./user-service";
 import { loadStore, saveStore } from './local-store';
+import type { UserRole } from './user-service';
 
 export type CompanyInfo = {
   name: string;
@@ -23,11 +21,11 @@ export type Branch = {
   logoUrl?: string;
   code?: string;
   establishmentNumber?: number; // Número de establecimiento SAT ("número de empresa")
-  invoiceSeries?: string;       // Serie DTE FEL (ej: FACA, FACB)
-  postalCode?: string;          // Código Postal (ej: 12001)
-  district?: string;            // Municipio (ej: Tacaná)
-  state?: string;               // Departamento (ej: San Marcos)
-}
+  invoiceSeries?: string; // Serie DTE FEL (ej: FACA, FACB)
+  postalCode?: string; // Código Postal (ej: 12001)
+  district?: string; // Municipio (ej: Tacaná)
+  state?: string; // Departamento (ej: San Marcos)
+};
 
 export type PriceTier = {
   id: number;
@@ -47,7 +45,7 @@ export type DocumentSeries = {
   currentNumber: number;
 };
 
-export type TerminalType = 
+export type TerminalType =
   | 'TPV'
   | 'Caja'
   | 'Caja Maestra'
@@ -77,17 +75,17 @@ export const allTerminalTypes: TerminalType[] = [
 ];
 
 export const terminalTypesCanSellDefault: Record<TerminalType, boolean> = {
-  'TPV': true,
-  'Caja': true,
+  TPV: true,
+  Caja: true,
   'Caja Maestra': true,
   'Gestion Comercial': true,
   'Gestion de Almacen': false,
-  'Picking': false,
-  'Administracion': false,
+  Picking: false,
+  Administracion: false,
   'Jefe de Sucursal': false,
-  'Finanzas': false,
+  Finanzas: false,
   'Recursos Humanos': false,
-  'Taller': false,
+  Taller: false,
   'Director General': false,
 };
 
@@ -219,9 +217,9 @@ export interface LaborBenefitsBreakdown {
 export function calculateGuatemalaLaborBenefits(
   baseSalary: number,
   commissions: number = 0,
-  settings?: Partial<CommissionSettings>
+  settings?: Partial<CommissionSettings>,
 ): LaborBenefitsBreakdown {
-  const bonusIncentive = settings?.bonusIncentiveDefault ?? 250.00;
+  const bonusIncentive = settings?.bonusIncentiveDefault ?? 250.0;
   const igssLaborRate = (settings?.igssLaborRate ?? 4.83) / 100;
   const igssPatronalRate = (settings?.igssPatronalRate ?? 12.67) / 100;
   const bono14Rate = (settings?.bono14Rate ?? 8.333) / 100;
@@ -237,7 +235,17 @@ export function calculateGuatemalaLaborBenefits(
   const aguinaldoProvision = Number((subjectSalary * aguinaldoRate).toFixed(2));
   const vacationProvision = Number((subjectSalary * vacationRate).toFixed(2));
   const indemnizacionProvision = Number((subjectSalary * indemnizacionRate).toFixed(2));
-  const totalEmployerCost = Number((subjectSalary + bonusIncentive + igssPatronal + bono14Provision + aguinaldoProvision + vacationProvision + indemnizacionProvision).toFixed(2));
+  const totalEmployerCost = Number(
+    (
+      subjectSalary +
+      bonusIncentive +
+      igssPatronal +
+      bono14Provision +
+      aguinaldoProvision +
+      vacationProvision +
+      indemnizacionProvision
+    ).toFixed(2),
+  );
 
   return {
     baseSalary,
@@ -267,7 +275,7 @@ export function calculateSplitCommission(
   saleAmount: number,
   commissionRate: number,
   rule: SharedSaleRule = 'split_70_30',
-  isSamePerson: boolean = false
+  isSamePerson: boolean = false,
 ): SplitCommissionResult {
   const totalCommission = Number((saleAmount * (commissionRate / 100)).toFixed(2));
   if (isSamePerson) {
@@ -340,129 +348,196 @@ export interface Settings {
 const SETTINGS_DOC_ID = 'main_settings';
 const SETTINGS_COLLECTION = 'configuration';
 
-// Definición de permisos por rol
-const initialPermissions: Record<UserRole, Permission[]> = {
-    'Admin': [...allPermissions],
-    'Gerente General': [...allPermissions],
-    'Gerente de Ventas': [
-        'ver-dashboard', 'ver-reportes', 'usar-asistente-ia',
-        'acceder-tpv', 'crear-apartados-encargos', 'cambiar-tarifa-individual-tpv', 'autorizar-venta-sin-stock', 'ajustar-stock-tpv', 'solicitar-traslado-tpv', 'cobro-directo-tpv',
-        'ver-clientes', 'crear-clientes', 'editar-clientes', 'autorizar-credito', 'evaluar-buro-credito',
-        'ver-pedidos', 'crear-pedidos', 'editar-pedidos', 'ver-presupuestos', 'crear-presupuestos', 'editar-presupuestos',
-        'ver-entregas', 'crear-entregas', 'editar-entregas', 'emitir-manifiesto-despacho',
-        'acceder-caja', 'cobrar-facturas-pendientes', 'abonar-cuenta-cliente', 'certificar-facturas',
-        'configurar-terminal-local',
-    ],
-    'Gerente de Compras': [
-        'ver-dashboard', 'ver-reportes', 'ver-compras', 'crear-compras', 'editar-compras', 'ver-inventario',
-        'ver-proveedores', 'crear-proveedores', 'editar-proveedores',
-        'configurar-terminal-local',
-    ],
-    'Gerente de Almacen': [
-        'ver-dashboard', 'ver-inventario', 'crear-productos', 'editar-productos', 'realizar-traslados', 'ajustar-stock-tpv',
-        'ver-entregas', 'crear-entregas', 'editar-entregas', 'emitir-manifiesto-despacho',
-        'acceder-taller', 'crear-reparaciones', 'editar-reparaciones',
-        'configurar-terminal-local',
-    ],
-    'Jefe de Bodega': [
-        'ver-inventario', 'editar-productos', 'realizar-traslados', 'ajustar-stock-tpv',
-        'ver-entregas', 'crear-entregas', 'editar-entregas', 'emitir-manifiesto-despacho',
-        'acceder-taller', 'crear-reparaciones', 'editar-reparaciones',
-        'configurar-terminal-local',
-    ],
-    'Vendedor': [
-        'acceder-tpv', 'crear-apartados-encargos', 'solicitar-traslado-tpv',
-        'ver-clientes', 'crear-clientes', 'editar-clientes',
-        'ver-pedidos', 'crear-pedidos', 'ver-presupuestos', 'crear-presupuestos', 'editar-presupuestos',
-        'acceder-taller', 'crear-reparaciones',
-        'configurar-terminal-local',
-    ],
-    'Bodeguero': [
-        'ver-inventario', 'realizar-traslados', 'configurar-terminal-local',
-    ],
-    'Digitador de Compras': [
-        'ver-compras', 'crear-compras', 'ver-proveedores', 'crear-proveedores', 'configurar-terminal-local',
-    ],
-    'Cajero': [
-        'acceder-caja', 'cobrar-facturas-pendientes', 'abonar-cuenta-cliente', 'certificar-facturas', 'cierre-caja',
-        'ver-clientes', 'acceder-facturacion', 'configurar-terminal-local',
-    ],
-    'Contable': [
-        'ver-dashboard', 'ver-reportes', 'acceder-caja', 'cobrar-facturas-pendientes', 'abonar-cuenta-cliente', 'certificar-facturas', 'cierre-caja',
-        'acceder-facturacion', 'anular-facturas', 'ver-compras', 'ver-proveedores', 'ver-clientes', 'configurar-terminal-local',
-    ],
-    'Rutero': [
-        'ver-entregas', 'editar-entregas', 'emitir-manifiesto-despacho', 'configurar-terminal-local',
-    ]
-};
+import { defaultPermissionsByRole } from './auth/permissions';
 
+// Definición de permisos por rol (fuente única de verdad en src/lib/auth/permissions.ts)
+const initialPermissions: Record<UserRole, Permission[]> = defaultPermissionsByRole;
 
 const initialSettings: Settings = {
   companyInfo: {
-    name: "Diferacsa - Ferretería González",
-    nit: "5489119-1",
-    address: "Tacaná, San Marcos",
-    phone: "77703362",
-    logoUrl: "",
+    name: 'Diferacsa - Ferretería González',
+    nit: '5489119-1',
+    address: 'Tacaná, San Marcos',
+    phone: '77703362',
+    logoUrl: '',
   },
   branches: [
-    { 
-      id: 1, 
-      name: "Casa Matriz - Ferretería González (Tacaná)", 
-      address: "4a Calle 3-15 Zona 1, Tacaná, San Marcos", 
-      logoUrl: "",
-      code: "MATRIZ",
+    {
+      id: 1,
+      name: 'Casa Matriz - Ferretería González (Tacaná)',
+      address: '4a Calle 3-15 Zona 1, Tacaná, San Marcos',
+      logoUrl: '',
+      code: 'MATRIZ',
       establishmentNumber: 1,
-      invoiceSeries: "FACA",
-      postalCode: "12001",
-      district: "Tacaná",
-      state: "San Marcos"
+      invoiceSeries: 'FACA',
+      postalCode: '12001',
+      district: 'Tacaná',
+      state: 'San Marcos',
     },
-    { 
-      id: 2, 
-      name: "Sucursal 2 (Sujchay)", 
-      address: "Aldea Sujchay, Sector Central, Tacaná", 
-      logoUrl: "",
-      code: "SUCURSAL-2",
+    {
+      id: 2,
+      name: 'Sucursal 2 (Sujchay)',
+      address: 'Aldea Sujchay, Sector Central, Tacaná',
+      logoUrl: '',
+      code: 'SUCURSAL-2',
       establishmentNumber: 2,
-      invoiceSeries: "FACB",
-      postalCode: "12001",
-      district: "Tacaná",
-      state: "San Marcos"
+      invoiceSeries: 'FACB',
+      postalCode: '12001',
+      district: 'Tacaná',
+      state: 'San Marcos',
     },
   ],
   priceTiers: [
-    { id: 1, name: "Normal" },
-    { id: 2, name: "Mayorista" },
-    { id: 3, name: "Especial" },
+    { id: 1, name: 'Normal' },
+    { id: 2, name: 'Mayorista' },
+    { id: 3, name: 'Especial' },
   ],
   paymentMethods: [
-    { id: 1, name: "Efectivo" },
-    { id: 2, name: "Transferencia Bancaria" },
-    { id: 3, name: "Tarjeta de Crédito" },
-    { id: 4, name: "Cheque" },
+    { id: 1, name: 'Efectivo' },
+    { id: 2, name: 'Transferencia Bancaria' },
+    { id: 3, name: 'Tarjeta de Crédito' },
+    { id: 4, name: 'Cheque' },
   ],
   documentSeries: [
-    { id: 1, documentType: "Factura", branch: "Casa Matriz - Ferretería González (Tacaná)", series: "FACA", currentNumber: 1250 },
-    { id: 2, documentType: "Presupuesto", branch: "Casa Matriz - Ferretería González (Tacaná)", series: "PRE-C", currentNumber: 830 },
-    { id: 3, documentType: "Nota de Crédito", branch: "Casa Matriz - Ferretería González (Tacaná)", series: "NC-C", currentNumber: 95 },
+    {
+      id: 1,
+      documentType: 'Factura',
+      branch: 'Casa Matriz - Ferretería González (Tacaná)',
+      series: 'FACA',
+      currentNumber: 1250,
+    },
+    {
+      id: 2,
+      documentType: 'Presupuesto',
+      branch: 'Casa Matriz - Ferretería González (Tacaná)',
+      series: 'PRE-C',
+      currentNumber: 830,
+    },
+    {
+      id: 3,
+      documentType: 'Nota de Crédito',
+      branch: 'Casa Matriz - Ferretería González (Tacaná)',
+      series: 'NC-C',
+      currentNumber: 95,
+    },
   ],
   posTerminals: [
-    { id: 1, name: "TPV Mostrador 1", branch: "Casa Matriz - Ferretería González (Tacaná)", invoiceSeries: "FACA", terminalType: "TPV", canSell: true, description: "Terminal principal de atención al público y ventas" },
-    { id: 2, name: "Caja Principal", branch: "Casa Matriz - Ferretería González (Tacaná)", invoiceSeries: "FACA", terminalType: "Caja", canSell: true, description: "Caja centralizada de cobro y emisión de recibos" },
-    { id: 3, name: "Caja Maestra (Tesorería)", branch: "Casa Matriz - Ferretería González (Tacaná)", invoiceSeries: "FACA", terminalType: "Caja Maestra", canSell: true, description: "Arqueo general y cobro de créditos mayores" },
-    { id: 4, name: "Gestión Comercial (Presupuestos)", branch: "Casa Matriz - Ferretería González (Tacaná)", invoiceSeries: "FACA", terminalType: "Gestion Comercial", canSell: true, description: "Emisión de cotizaciones y pedidos" },
-    { id: 5, name: "Bodega y Despacho (Picking)", branch: "Casa Matriz - Ferretería González (Tacaná)", invoiceSeries: "FACA", terminalType: "Picking", canSell: false, description: "Terminal de preparación de pedidos y carga (no realiza ventas)" },
-    { id: 6, name: "Gestión de Almacén", branch: "Casa Matriz - Ferretería González (Tacaná)", invoiceSeries: "FACA", terminalType: "Gestion de Almacen", canSell: false, description: "Recepción de compras y traslados de mercadería" },
-    { id: 7, name: "Administración / Finanzas", branch: "Casa Matriz - Ferretería González (Tacaná)", invoiceSeries: "FACA", terminalType: "Administracion", canSell: false, description: "Puesto administrativo y financiero (no realiza ventas de mostrador)" },
-    { id: 8, name: "Taller de Servicios", branch: "Casa Matriz - Ferretería González (Tacaná)", invoiceSeries: "FACA", terminalType: "Taller", canSell: false, description: "Recepción de garantías y diagnósticos técnicos" },
-    { id: 9, name: "TPV Mostrador Sujchay", branch: "Sucursal 2 (Sujchay)", invoiceSeries: "FACA", terminalType: "TPV", canSell: true, description: "Punto de venta y mostrador en Sujchay" },
-    { id: 10, name: "Caja Sujchay", branch: "Sucursal 2 (Sujchay)", invoiceSeries: "FACA", terminalType: "Caja", canSell: true, description: "Caja de cobro en Sujchay" },
+    {
+      id: 1,
+      name: 'TPV Mostrador 1',
+      branch: 'Casa Matriz - Ferretería González (Tacaná)',
+      invoiceSeries: 'FACA',
+      terminalType: 'TPV',
+      canSell: true,
+      description: 'Terminal principal de atención al público y ventas',
+    },
+    {
+      id: 2,
+      name: 'Caja Principal',
+      branch: 'Casa Matriz - Ferretería González (Tacaná)',
+      invoiceSeries: 'FACA',
+      terminalType: 'Caja',
+      canSell: true,
+      description: 'Caja centralizada de cobro y emisión de recibos',
+    },
+    {
+      id: 3,
+      name: 'Caja Maestra (Tesorería)',
+      branch: 'Casa Matriz - Ferretería González (Tacaná)',
+      invoiceSeries: 'FACA',
+      terminalType: 'Caja Maestra',
+      canSell: true,
+      description: 'Arqueo general y cobro de créditos mayores',
+    },
+    {
+      id: 4,
+      name: 'Gestión Comercial (Presupuestos)',
+      branch: 'Casa Matriz - Ferretería González (Tacaná)',
+      invoiceSeries: 'FACA',
+      terminalType: 'Gestion Comercial',
+      canSell: true,
+      description: 'Emisión de cotizaciones y pedidos',
+    },
+    {
+      id: 5,
+      name: 'Bodega y Despacho (Picking)',
+      branch: 'Casa Matriz - Ferretería González (Tacaná)',
+      invoiceSeries: 'FACA',
+      terminalType: 'Picking',
+      canSell: false,
+      description: 'Terminal de preparación de pedidos y carga (no realiza ventas)',
+    },
+    {
+      id: 6,
+      name: 'Gestión de Almacén',
+      branch: 'Casa Matriz - Ferretería González (Tacaná)',
+      invoiceSeries: 'FACA',
+      terminalType: 'Gestion de Almacen',
+      canSell: false,
+      description: 'Recepción de compras y traslados de mercadería',
+    },
+    {
+      id: 7,
+      name: 'Administración / Finanzas',
+      branch: 'Casa Matriz - Ferretería González (Tacaná)',
+      invoiceSeries: 'FACA',
+      terminalType: 'Administracion',
+      canSell: false,
+      description: 'Puesto administrativo y financiero (no realiza ventas de mostrador)',
+    },
+    {
+      id: 8,
+      name: 'Taller de Servicios',
+      branch: 'Casa Matriz - Ferretería González (Tacaná)',
+      invoiceSeries: 'FACA',
+      terminalType: 'Taller',
+      canSell: false,
+      description: 'Recepción de garantías y diagnósticos técnicos',
+    },
+    {
+      id: 9,
+      name: 'TPV Mostrador Sujchay',
+      branch: 'Sucursal 2 (Sujchay)',
+      invoiceSeries: 'FACA',
+      terminalType: 'TPV',
+      canSell: true,
+      description: 'Punto de venta y mostrador en Sujchay',
+    },
+    {
+      id: 10,
+      name: 'Caja Sujchay',
+      branch: 'Sucursal 2 (Sujchay)',
+      invoiceSeries: 'FACA',
+      terminalType: 'Caja',
+      canSell: true,
+      description: 'Caja de cobro en Sujchay',
+    },
   ],
   warehouses: [
-    { id: 1, name: "Bodega Principal / Sala de Ventas", location: "Tacaná, San Marcos", capacity: "1500 m²", manager: "Melvin René González", branch: "Casa Matriz - Ferretería González (Tacaná)" },
-    { id: 2, name: "Bodega Secundaria / Material Pesado", location: "Tacaná, San Marcos", capacity: "2500 m²", manager: "Seyler González", branch: "Casa Matriz - Ferretería González (Tacaná)" },
-    { id: 3, name: "Bodega Sujchay", location: "Sujchay, Tacaná", capacity: "1500 m²", manager: "Seyler González", branch: "Sucursal 2 (Sujchay)" },
+    {
+      id: 1,
+      name: 'Bodega Principal / Sala de Ventas',
+      location: 'Tacaná, San Marcos',
+      capacity: '1500 m²',
+      manager: 'Melvin René González',
+      branch: 'Casa Matriz - Ferretería González (Tacaná)',
+    },
+    {
+      id: 2,
+      name: 'Bodega Secundaria / Material Pesado',
+      location: 'Tacaná, San Marcos',
+      capacity: '2500 m²',
+      manager: 'Seyler González',
+      branch: 'Casa Matriz - Ferretería González (Tacaná)',
+    },
+    {
+      id: 3,
+      name: 'Bodega Sujchay',
+      location: 'Sujchay, Tacaná',
+      capacity: '1500 m²',
+      manager: 'Seyler González',
+      branch: 'Sucursal 2 (Sujchay)',
+    },
   ],
   taxes: [
     { id: 1, name: 'IVA', rate: 12 },
@@ -539,7 +614,7 @@ const initialSettings: Settings = {
     sharedSaleRule: 'split_70_30',
     commissionBasis: 'total_sale',
     creditSalesCommissionTiming: 'on_payment',
-    bonusIncentiveDefault: 250.00,
+    bonusIncentiveDefault: 250.0,
     igssLaborRate: 4.83,
     igssPatronalRate: 12.67,
     bono14Rate: 8.333,
@@ -557,15 +632,24 @@ const SETTINGS_KEY = 'settings';
 
 function sanitizeSettings(settings: Settings): Settings {
   if (!settings) return JSON.parse(JSON.stringify(initialSettings));
-  const hasLegacyMock = settings.branches?.some(b => 
-    b.name.includes("Sucursal Central") || b.name.includes("Zona 10")
-  ) || settings.warehouses?.some(w => 
-    w.name.includes("Almacén Central") || w.name.includes("Fraijanes")
-  ) || settings.priceTiers?.some(t => 
-    t.name.includes("Tarifa General") || t.name.includes("Tarifa Profesional")
-  );
+  const hasLegacyMock =
+    settings.branches?.some(
+      (b) => b.name.includes('Sucursal Central') || b.name.includes('Zona 10'),
+    ) ||
+    settings.warehouses?.some(
+      (w) => w.name.includes('Almacén Central') || w.name.includes('Fraijanes'),
+    ) ||
+    settings.priceTiers?.some(
+      (t) => t.name.includes('Tarifa General') || t.name.includes('Tarifa Profesional'),
+    );
 
-  if (hasLegacyMock || !settings.branches || settings.branches.length === 0 || !settings.priceTiers || settings.priceTiers.length === 0) {
+  if (
+    hasLegacyMock ||
+    !settings.branches ||
+    settings.branches.length === 0 ||
+    !settings.priceTiers ||
+    settings.priceTiers.length === 0
+  ) {
     settings.branches = JSON.parse(JSON.stringify(initialSettings.branches));
     settings.warehouses = JSON.parse(JSON.stringify(initialSettings.warehouses));
     settings.documentSeries = JSON.parse(JSON.stringify(initialSettings.documentSeries));
@@ -576,13 +660,31 @@ function sanitizeSettings(settings: Settings): Settings {
     saveStore(SETTINGS_KEY, settings);
   }
 
-  if (settings.branches && !settings.branches.some(b => b.id === 2 || b.name.includes("Sujchay"))) {
-    settings.branches.push({ id: 2, name: "Sucursal 2 (Sujchay)", address: "Sujchay, Tacaná", logoUrl: "" });
+  if (
+    settings.branches &&
+    !settings.branches.some((b) => b.id === 2 || b.name.includes('Sujchay'))
+  ) {
+    settings.branches.push({
+      id: 2,
+      name: 'Sucursal 2 (Sujchay)',
+      address: 'Sujchay, Tacaná',
+      logoUrl: '',
+    });
     saveStore(SETTINGS_KEY, settings);
   }
 
-  if (settings.warehouses && !settings.warehouses.some(w => w.id === 3 || w.name.includes("Sujchay"))) {
-    settings.warehouses.push({ id: 3, name: "Bodega Sujchay", location: "Sujchay, Tacaná", capacity: "1500 m²", manager: "Seyler González", branch: "Sucursal 2 (Sujchay)" });
+  if (
+    settings.warehouses &&
+    !settings.warehouses.some((w) => w.id === 3 || w.name.includes('Sujchay'))
+  ) {
+    settings.warehouses.push({
+      id: 3,
+      name: 'Bodega Sujchay',
+      location: 'Sujchay, Tacaná',
+      capacity: '1500 m²',
+      manager: 'Seyler González',
+      branch: 'Sucursal 2 (Sujchay)',
+    });
     saveStore(SETTINGS_KEY, settings);
   }
   if (settings.posSettings) {
@@ -612,8 +714,9 @@ function sanitizeSettings(settings: Settings): Settings {
   if (!settings.posTerminals || settings.posTerminals.length <= 2) {
     settings.posTerminals = JSON.parse(JSON.stringify(initialSettings.posTerminals));
   } else {
-    settings.posTerminals = settings.posTerminals.map(t => {
-      const type: TerminalType = t.terminalType || (t.name.toLowerCase().includes('caja') ? 'Caja' : 'TPV');
+    settings.posTerminals = settings.posTerminals.map((t) => {
+      const type: TerminalType =
+        t.terminalType || (t.name.toLowerCase().includes('caja') ? 'Caja' : 'TPV');
       const defaultCanSell = terminalTypesCanSellDefault[type] ?? true;
       return {
         ...t,
@@ -624,70 +727,114 @@ function sanitizeSettings(settings: Settings): Settings {
   }
 
   if (settings.stockSettings) {
-    if (settings.stockSettings.allowNegativeStock === undefined) settings.stockSettings.allowNegativeStock = true;
-    if (!settings.stockSettings.negativeStockAuthorizationRole) settings.stockSettings.negativeStockAuthorizationRole = 'manager_and_admin';
-    if (settings.stockSettings.requireSupervisorPinForOverride === undefined) settings.stockSettings.requireSupervisorPinForOverride = true;
+    if (settings.stockSettings.allowNegativeStock === undefined)
+      settings.stockSettings.allowNegativeStock = true;
+    if (!settings.stockSettings.negativeStockAuthorizationRole)
+      settings.stockSettings.negativeStockAuthorizationRole = 'manager_and_admin';
+    if (settings.stockSettings.requireSupervisorPinForOverride === undefined)
+      settings.stockSettings.requireSupervisorPinForOverride = true;
     if (!settings.stockSettings.supervisorPin) settings.stockSettings.supervisorPin = '1234';
-    if (settings.stockSettings.allowQuickStockAdjustmentFromPos === undefined) settings.stockSettings.allowQuickStockAdjustmentFromPos = true;
-    if (settings.stockSettings.allowPurchaseOrderFromPos === undefined) settings.stockSettings.allowPurchaseOrderFromPos = true;
-    if (settings.stockSettings.allowCustomerReservationFromPos === undefined) settings.stockSettings.allowCustomerReservationFromPos = true;
-    if (settings.stockSettings.allowInterBranchTransfersFromPos === undefined) settings.stockSettings.allowInterBranchTransfersFromPos = true;
-    if (!settings.stockSettings.interBranchTransferMode) settings.stockSettings.interBranchTransferMode = 'auto_reserve_transfer';
-    if (!settings.stockSettings.defaultTransferLeadTimeDays) settings.stockSettings.defaultTransferLeadTimeDays = 1;
+    if (settings.stockSettings.allowQuickStockAdjustmentFromPos === undefined)
+      settings.stockSettings.allowQuickStockAdjustmentFromPos = true;
+    if (settings.stockSettings.allowPurchaseOrderFromPos === undefined)
+      settings.stockSettings.allowPurchaseOrderFromPos = true;
+    if (settings.stockSettings.allowCustomerReservationFromPos === undefined)
+      settings.stockSettings.allowCustomerReservationFromPos = true;
+    if (settings.stockSettings.allowInterBranchTransfersFromPos === undefined)
+      settings.stockSettings.allowInterBranchTransfersFromPos = true;
+    if (!settings.stockSettings.interBranchTransferMode)
+      settings.stockSettings.interBranchTransferMode = 'auto_reserve_transfer';
+    if (!settings.stockSettings.defaultTransferLeadTimeDays)
+      settings.stockSettings.defaultTransferLeadTimeDays = 1;
   } else {
     settings.stockSettings = JSON.parse(JSON.stringify(initialSettings.stockSettings));
   }
 
   if (settings.creditSettings) {
-    if (settings.creditSettings.defaultPaymentTermDays === undefined) settings.creditSettings.defaultPaymentTermDays = 30;
-    if (settings.creditSettings.maxOverdueToleranceDays === undefined) settings.creditSettings.maxOverdueToleranceDays = 0;
-    if (!settings.creditSettings.policyOnLimitOrOverdue) settings.creditSettings.policyOnLimitOrOverdue = 'allow_cash_only';
-    if (settings.creditSettings.branchLiquidityProtectionEnabled === undefined) settings.creditSettings.branchLiquidityProtectionEnabled = true;
-    if (settings.creditSettings.branchMinLiquidityRatio === undefined) settings.creditSettings.branchMinLiquidityRatio = 0.15;
-    if (settings.creditSettings.minScoreForCredit === undefined) settings.creditSettings.minScoreForCredit = 70;
+    if (settings.creditSettings.defaultPaymentTermDays === undefined)
+      settings.creditSettings.defaultPaymentTermDays = 30;
+    if (settings.creditSettings.maxOverdueToleranceDays === undefined)
+      settings.creditSettings.maxOverdueToleranceDays = 0;
+    if (!settings.creditSettings.policyOnLimitOrOverdue)
+      settings.creditSettings.policyOnLimitOrOverdue = 'allow_cash_only';
+    if (settings.creditSettings.branchLiquidityProtectionEnabled === undefined)
+      settings.creditSettings.branchLiquidityProtectionEnabled = true;
+    if (settings.creditSettings.branchMinLiquidityRatio === undefined)
+      settings.creditSettings.branchMinLiquidityRatio = 0.15;
+    if (settings.creditSettings.minScoreForCredit === undefined)
+      settings.creditSettings.minScoreForCredit = 70;
     if (!settings.creditSettings.authorizedRolesToGrantCredit) {
-      settings.creditSettings.authorizedRolesToGrantCredit = ['Admin', 'Gerente General', 'Gerente de Ventas'];
+      settings.creditSettings.authorizedRolesToGrantCredit = [
+        'Admin',
+        'Gerente General',
+        'Gerente de Ventas',
+      ];
     }
   } else {
     settings.creditSettings = JSON.parse(JSON.stringify(initialSettings.creditSettings));
   }
 
   if (settings.reservationSettings) {
-    if (settings.reservationSettings.apartadoMinAdvancePercentage === undefined) settings.reservationSettings.apartadoMinAdvancePercentage = 20;
-    if (settings.reservationSettings.apartadoMaxHoldDays === undefined) settings.reservationSettings.apartadoMaxHoldDays = 30;
-    if (settings.reservationSettings.apartadoAutoReleaseExpiredStock === undefined) settings.reservationSettings.apartadoAutoReleaseExpiredStock = true;
-    if (!settings.reservationSettings.apartadoExpiredAdvancePolicy) settings.reservationSettings.apartadoExpiredAdvancePolicy = 'store_voucher';
-    if (settings.reservationSettings.encargoMinAdvancePercentage === undefined) settings.reservationSettings.encargoMinAdvancePercentage = 50;
-    if (settings.reservationSettings.encargoAutoGeneratePurchaseRequisition === undefined) settings.reservationSettings.encargoAutoGeneratePurchaseRequisition = true;
-    if (settings.reservationSettings.encargoDefaultLeadDays === undefined) settings.reservationSettings.encargoDefaultLeadDays = 7;
-    if (!settings.reservationSettings.encargoCancellationPolicy) settings.reservationSettings.encargoCancellationPolicy = 'voucher_only';
+    if (settings.reservationSettings.apartadoMinAdvancePercentage === undefined)
+      settings.reservationSettings.apartadoMinAdvancePercentage = 20;
+    if (settings.reservationSettings.apartadoMaxHoldDays === undefined)
+      settings.reservationSettings.apartadoMaxHoldDays = 30;
+    if (settings.reservationSettings.apartadoAutoReleaseExpiredStock === undefined)
+      settings.reservationSettings.apartadoAutoReleaseExpiredStock = true;
+    if (!settings.reservationSettings.apartadoExpiredAdvancePolicy)
+      settings.reservationSettings.apartadoExpiredAdvancePolicy = 'store_voucher';
+    if (settings.reservationSettings.encargoMinAdvancePercentage === undefined)
+      settings.reservationSettings.encargoMinAdvancePercentage = 50;
+    if (settings.reservationSettings.encargoAutoGeneratePurchaseRequisition === undefined)
+      settings.reservationSettings.encargoAutoGeneratePurchaseRequisition = true;
+    if (settings.reservationSettings.encargoDefaultLeadDays === undefined)
+      settings.reservationSettings.encargoDefaultLeadDays = 7;
+    if (!settings.reservationSettings.encargoCancellationPolicy)
+      settings.reservationSettings.encargoCancellationPolicy = 'voucher_only';
   } else {
     settings.reservationSettings = JSON.parse(JSON.stringify(initialSettings.reservationSettings));
   }
 
   if (settings.returnSettings) {
-    if (settings.returnSettings.allowReturns === undefined) settings.returnSettings.allowReturns = true;
-    if (settings.returnSettings.maxDaysForReturn === undefined) settings.returnSettings.maxDaysForReturn = 30;
-    if (settings.returnSettings.requireOriginalInvoice === undefined) settings.returnSettings.requireOriginalInvoice = true;
-    if (!settings.returnSettings.refundMethodPolicy) settings.returnSettings.refundMethodPolicy = 'choice_at_counter';
-    if (settings.returnSettings.requireSupervisorForCashRefund === undefined) settings.returnSettings.requireSupervisorForCashRefund = true;
-    if (settings.returnSettings.restockFeePercentage === undefined) settings.returnSettings.restockFeePercentage = 0;
+    if (settings.returnSettings.allowReturns === undefined)
+      settings.returnSettings.allowReturns = true;
+    if (settings.returnSettings.maxDaysForReturn === undefined)
+      settings.returnSettings.maxDaysForReturn = 30;
+    if (settings.returnSettings.requireOriginalInvoice === undefined)
+      settings.returnSettings.requireOriginalInvoice = true;
+    if (!settings.returnSettings.refundMethodPolicy)
+      settings.returnSettings.refundMethodPolicy = 'choice_at_counter';
+    if (settings.returnSettings.requireSupervisorForCashRefund === undefined)
+      settings.returnSettings.requireSupervisorForCashRefund = true;
+    if (settings.returnSettings.restockFeePercentage === undefined)
+      settings.returnSettings.restockFeePercentage = 0;
   } else {
     settings.returnSettings = JSON.parse(JSON.stringify(initialSettings.returnSettings));
   }
 
   if (settings.commissionSettings) {
-    if (settings.commissionSettings.defaultCommissionRate === undefined) settings.commissionSettings.defaultCommissionRate = 1.5;
-    if (!settings.commissionSettings.sharedSaleRule) settings.commissionSettings.sharedSaleRule = 'split_70_30';
-    if (!settings.commissionSettings.commissionBasis) settings.commissionSettings.commissionBasis = 'total_sale';
-    if (!settings.commissionSettings.creditSalesCommissionTiming) settings.commissionSettings.creditSalesCommissionTiming = 'on_payment';
-    if (settings.commissionSettings.bonusIncentiveDefault === undefined) settings.commissionSettings.bonusIncentiveDefault = 250.00;
-    if (settings.commissionSettings.igssLaborRate === undefined) settings.commissionSettings.igssLaborRate = 4.83;
-    if (settings.commissionSettings.igssPatronalRate === undefined) settings.commissionSettings.igssPatronalRate = 12.67;
-    if (settings.commissionSettings.bono14Rate === undefined) settings.commissionSettings.bono14Rate = 8.333;
-    if (settings.commissionSettings.aguinaldoRate === undefined) settings.commissionSettings.aguinaldoRate = 8.333;
-    if (settings.commissionSettings.vacationRate === undefined) settings.commissionSettings.vacationRate = 4.167;
-    if (settings.commissionSettings.indemnizacionRate === undefined) settings.commissionSettings.indemnizacionRate = 9.722;
+    if (settings.commissionSettings.defaultCommissionRate === undefined)
+      settings.commissionSettings.defaultCommissionRate = 1.5;
+    if (!settings.commissionSettings.sharedSaleRule)
+      settings.commissionSettings.sharedSaleRule = 'split_70_30';
+    if (!settings.commissionSettings.commissionBasis)
+      settings.commissionSettings.commissionBasis = 'total_sale';
+    if (!settings.commissionSettings.creditSalesCommissionTiming)
+      settings.commissionSettings.creditSalesCommissionTiming = 'on_payment';
+    if (settings.commissionSettings.bonusIncentiveDefault === undefined)
+      settings.commissionSettings.bonusIncentiveDefault = 250.0;
+    if (settings.commissionSettings.igssLaborRate === undefined)
+      settings.commissionSettings.igssLaborRate = 4.83;
+    if (settings.commissionSettings.igssPatronalRate === undefined)
+      settings.commissionSettings.igssPatronalRate = 12.67;
+    if (settings.commissionSettings.bono14Rate === undefined)
+      settings.commissionSettings.bono14Rate = 8.333;
+    if (settings.commissionSettings.aguinaldoRate === undefined)
+      settings.commissionSettings.aguinaldoRate = 8.333;
+    if (settings.commissionSettings.vacationRate === undefined)
+      settings.commissionSettings.vacationRate = 4.167;
+    if (settings.commissionSettings.indemnizacionRate === undefined)
+      settings.commissionSettings.indemnizacionRate = 9.722;
   } else {
     settings.commissionSettings = JSON.parse(JSON.stringify(initialSettings.commissionSettings));
   }
@@ -713,7 +860,9 @@ function sanitizeSettings(settings: Settings): Settings {
       gvPerms.add('cobrar-facturas-pendientes');
       gvPerms.add('abonar-cuenta-cliente');
       gvPerms.add('certificar-facturas');
-      settings.permissionsByRole['Gerente de Ventas'] = Array.from(gvPerms).filter(p => (allPermissions as readonly string[]).includes(p));
+      settings.permissionsByRole['Gerente de Ventas'] = Array.from(gvPerms).filter((p) =>
+        (allPermissions as readonly string[]).includes(p),
+      );
     }
 
     if (settings.permissionsByRole['Cajero']) {
@@ -726,7 +875,9 @@ function sanitizeSettings(settings: Settings): Settings {
       cajeroPerms.add('ver-clientes');
       cajeroPerms.add('acceder-facturacion');
       cajeroPerms.add('configurar-terminal-local');
-      settings.permissionsByRole['Cajero'] = Array.from(cajeroPerms).filter(p => (allPermissions as readonly string[]).includes(p));
+      settings.permissionsByRole['Cajero'] = Array.from(cajeroPerms).filter((p) =>
+        (allPermissions as readonly string[]).includes(p),
+      );
     }
 
     if (settings.permissionsByRole['Vendedor']) {
@@ -738,7 +889,9 @@ function sanitizeSettings(settings: Settings): Settings {
       vendedorPerms.add('ver-clientes');
       vendedorPerms.add('crear-clientes');
       vendedorPerms.add('editar-clientes');
-      settings.permissionsByRole['Vendedor'] = Array.from(vendedorPerms).filter(p => (allPermissions as readonly string[]).includes(p));
+      settings.permissionsByRole['Vendedor'] = Array.from(vendedorPerms).filter((p) =>
+        (allPermissions as readonly string[]).includes(p),
+      );
     }
 
     if (settings.permissionsByRole['Contable']) {
@@ -750,7 +903,9 @@ function sanitizeSettings(settings: Settings): Settings {
       contablePerms.add('cierre-caja');
       contablePerms.add('acceder-facturacion');
       contablePerms.add('anular-facturas');
-      settings.permissionsByRole['Contable'] = Array.from(contablePerms).filter(p => (allPermissions as readonly string[]).includes(p));
+      settings.permissionsByRole['Contable'] = Array.from(contablePerms).filter((p) =>
+        (allPermissions as readonly string[]).includes(p),
+      );
     }
 
     if (settings.permissionsByRole['Rutero']) {
@@ -759,12 +914,16 @@ function sanitizeSettings(settings: Settings): Settings {
       ruteroPerms.add('editar-entregas');
       ruteroPerms.add('emitir-manifiesto-despacho');
       ruteroPerms.add('configurar-terminal-local');
-      settings.permissionsByRole['Rutero'] = Array.from(ruteroPerms).filter(p => (allPermissions as readonly string[]).includes(p));
+      settings.permissionsByRole['Rutero'] = Array.from(ruteroPerms).filter((p) =>
+        (allPermissions as readonly string[]).includes(p),
+      );
     }
 
     // Filtrar permisos válidos para los demás roles
     for (const [roleName, pList] of Object.entries(settings.permissionsByRole)) {
-      settings.permissionsByRole[roleName as UserRole] = pList.filter(p => (allPermissions as readonly string[]).includes(p));
+      settings.permissionsByRole[roleName as UserRole] = pList.filter((p) =>
+        (allPermissions as readonly string[]).includes(p),
+      );
     }
   } else {
     settings.permissionsByRole = JSON.parse(JSON.stringify(initialPermissions));
@@ -776,13 +935,13 @@ function sanitizeSettings(settings: Settings): Settings {
 let memorySettings: Settings = sanitizeSettings(loadStore<Settings>(SETTINGS_KEY, initialSettings));
 
 export async function getSettings(): Promise<Settings> {
-    memorySettings = sanitizeSettings(memorySettings);
-    return JSON.parse(JSON.stringify(memorySettings));
+  memorySettings = sanitizeSettings(memorySettings);
+  return JSON.parse(JSON.stringify(memorySettings));
 }
 
 export async function saveSettings(settings: Settings): Promise<void> {
-    memorySettings = JSON.parse(JSON.stringify(settings));
-    saveStore(SETTINGS_KEY, memorySettings);
+  memorySettings = JSON.parse(JSON.stringify(settings));
+  saveStore(SETTINGS_KEY, memorySettings);
 }
 
 export async function getCompanyInfo(): Promise<CompanyInfo> {
@@ -864,25 +1023,25 @@ export async function savePaymentMethods(paymentMethods: PaymentMethod[]): Promi
 }
 
 export async function getDocumentSeries(): Promise<DocumentSeries[]> {
-    const settings = await getSettings();
-    return settings.documentSeries;
+  const settings = await getSettings();
+  return settings.documentSeries;
 }
 
 export async function saveDocumentSeries(documentSeries: DocumentSeries[]): Promise<void> {
-    const settings = await getSettings();
-    settings.documentSeries = documentSeries;
-    await saveSettings(settings);
+  const settings = await getSettings();
+  settings.documentSeries = documentSeries;
+  await saveSettings(settings);
 }
 
 export async function getPosTerminals(): Promise<PosTerminal[]> {
-    const settings = await getSettings();
-    return settings.posTerminals;
+  const settings = await getSettings();
+  return settings.posTerminals;
 }
 
 export async function savePosTerminals(posTerminals: PosTerminal[]): Promise<void> {
-    const settings = await getSettings();
-    settings.posTerminals = posTerminals;
-    await saveSettings(settings);
+  const settings = await getSettings();
+  settings.posTerminals = posTerminals;
+  await saveSettings(settings);
 }
 
 export async function getWarehouses(): Promise<Warehouse[]> {
@@ -911,9 +1070,9 @@ export async function getWarehouses(): Promise<Warehouse[]> {
 }
 
 export async function saveWarehouses(warehouses: Warehouse[]): Promise<void> {
-    const settings = await getSettings();
-    settings.warehouses = warehouses;
-    await saveSettings(settings);
+  const settings = await getSettings();
+  settings.warehouses = warehouses;
+  await saveSettings(settings);
 }
 
 export async function getTaxes(): Promise<Tax[]> {
@@ -950,14 +1109,14 @@ export async function saveDrivers(drivers: Driver[]): Promise<void> {
 }
 
 export async function getPosSettings(): Promise<PosSettings> {
-    const settings = await getSettings();
-    return settings.posSettings;
+  const settings = await getSettings();
+  return settings.posSettings;
 }
 
 export async function savePosSettings(posSettings: PosSettings): Promise<void> {
-    const settings = await getSettings();
-    settings.posSettings = posSettings;
-    await saveSettings(settings);
+  const settings = await getSettings();
+  settings.posSettings = posSettings;
+  await saveSettings(settings);
 }
 
 export const WORKSTATION_BINDING_KEY = 'diferacsa_workstation_binding_v1';
@@ -987,7 +1146,7 @@ export function getWorkstationBinding(): WorkstationBinding {
       }
     }
   } catch (err) {
-    console.error("Error reading workstation binding:", err);
+    console.error('Error reading workstation binding:', err);
   }
 
   // Generar ID único para este dispositivo físico / navegador
@@ -999,7 +1158,9 @@ export function getWorkstationBinding(): WorkstationBinding {
   };
   try {
     localStorage.setItem(WORKSTATION_BINDING_KEY, JSON.stringify(defaultBinding));
-  } catch (e) {}
+  } catch (e) {
+    console.warn('Error persisting default workstation binding:', e);
+  }
   return defaultBinding;
 }
 
@@ -1015,7 +1176,7 @@ export function setWorkstationBinding(binding: Partial<WorkstationBinding>): Wor
       localStorage.setItem(WORKSTATION_BINDING_KEY, JSON.stringify(updated));
       window.dispatchEvent(new CustomEvent('diferacsa:workstation-changed', { detail: updated }));
     } catch (e) {
-      console.error("Error saving workstation binding:", e);
+      console.error('Error saving workstation binding:', e);
     }
   }
   return updated;
@@ -1033,7 +1194,9 @@ export function clearWorkstationBinding(): WorkstationBinding {
     try {
       localStorage.setItem(WORKSTATION_BINDING_KEY, JSON.stringify(cleared));
       window.dispatchEvent(new CustomEvent('diferacsa:workstation-changed', { detail: cleared }));
-    } catch (e) {}
+    } catch (e) {
+      console.warn('Error clearing workstation binding:', e);
+    }
   }
   return cleared;
 }

@@ -1,166 +1,122 @@
 'use client';
-import { loadStore, saveStore } from './local-store';
 
-export type UserRole = 
-  'Admin' 
-  | 'Gerente General' 
-  | 'Gerente de Ventas'
-  | 'Gerente de Compras'
-  | 'Gerente de Almacen'
-  | 'Jefe de Bodega'
-  | 'Vendedor' 
-  | 'Bodeguero' 
-  | 'Digitador de Compras'
-  | 'Cajero'
-  | 'Contable'
-  | 'Rutero';
+import type { UserRole } from './auth/permissions';
+
+export type { UserRole } from './auth/permissions';
 
 export interface User {
   id: string;
+  username?: string;
   name: string;
   email: string;
   role: UserRole;
   branchId?: string;
   branchName?: string;
+  branchScope?: 'own_branch' | 'all_branches';
+  isActive?: boolean;
+  tokenVersion?: number;
+  // Solo enviados al crear/resetear desde formulario (jamás devueltos por GET /api/users)
   password?: string;
   pin?: string;
-  // Compensación, Comisiones y Prestaciones de Ley (Guatemala)
-  baseSalary?: number; // Salario Ordinario Mensual (Q)
-  bonusIncentive?: number; // Bonificación Incentivo Ley D. 78-89 (Q250.00)
-  commissionRate?: number; // % Comisión de ventas (ej: 1.5% o 2.0%)
-  commissionType?: 'sales_total' | 'gross_margin'; // Base de cálculo
-  hiringDate?: string; // Fecha de contratación (YYYY-MM-DD)
+  // Compensación, Comisiones y Prestaciones (solo visibles en módulo RRHH con permiso)
+  baseSalary?: number;
+  bonusIncentive?: number;
+  commissionRate?: number;
+  commissionType?: 'sales_total' | 'gross_margin';
+  hiringDate?: string;
 }
 
-// --- USUARIOS REALES IMPORTADOS DE FERRETERÍA GONZÁLEZ (CASA MATRIZ) ---
-const USERS_KEY = 'users';
-const defaultUsers: User[] = [
-  { id: 'usr-38', name: 'Joel Eliseo', email: 'joel@diferacsa.com', role: 'Admin', password: 'admin', pin: '1234', branchId: 'branch-matriz', branchName: 'Casa Matriz' },
-  { id: 'usr-8', name: 'MELVIN RENE GONZALEZ VELASQUEZ', email: 'melvin@diferacsa.com', role: 'Admin', password: 'admin', pin: '1234', branchId: 'branch-matriz', branchName: 'Casa Matriz' },
-  { id: 'usr-23', name: 'ROSANY GONZALEZ VELASQUEZ', email: 'rosy@diferacsa.com', role: 'Admin', password: 'admin', pin: '1234', branchId: 'branch-matriz', branchName: 'Casa Matriz' },
-  { id: 'usr-15', name: 'SEYLER GONZALEZ VELASQUEZ', email: 'seyler@diferacsa.com', role: 'Gerente General', password: 'admin', pin: '1234', branchId: 'branch-matriz', branchName: 'Casa Matriz' },
-  { id: 'usr-30', name: 'KAYLY MARIANA VELASQUEZ DIAZ', email: 'kayly@diferacsa.com', role: 'Gerente de Ventas', password: 'admin', pin: '1234', branchId: 'branch-matriz', branchName: 'Casa Matriz' },
-  { id: 'usr-9', name: 'ARGELIA LORETY GONZALEZ SANTIZO', email: 'argelia@diferacsa.com', role: 'Contable', password: 'admin', pin: '1234', branchId: 'branch-matriz', branchName: 'Casa Matriz' },
-  { id: 'usr-13', name: 'YRNGLY GONZALEZ VELSQUEZ', email: 'yengly@diferacsa.com', role: 'Digitador de Compras', password: 'admin', pin: '1234', branchId: 'branch-matriz', branchName: 'Casa Matriz' },
-  { id: 'usr-11', name: 'KARINA INGRID GONZALEZ VELASQUEZ', email: 'kary@diferacsa.com', role: 'Vendedor', password: 'admin', pin: '1234', branchId: 'branch-matriz', branchName: 'Casa Matriz' },
-  { id: 'usr-25', name: 'EVELYN GONZALEZ VELASQUEZ', email: 'evelyn@diferacsa.com', role: 'Vendedor', password: 'admin', pin: '1234', branchId: 'branch-matriz', branchName: 'Casa Matriz' },
-  { id: 'usr-28', name: 'ESTUARDO ALDAIR GONZALEZ', email: 'estuardo@diferacsa.com', role: 'Vendedor', password: 'admin', pin: '1234', branchId: 'branch-matriz', branchName: 'Casa Matriz' },
-  { id: 'usr-31', name: 'RONALD ROLANDO MAZARIEGOS MORALES', email: 'ronald@diferacsa.com', role: 'Vendedor', password: 'admin', pin: '1234', branchId: 'branch-matriz', branchName: 'Casa Matriz' },
-  { id: 'usr-32', name: 'SHENY VERONICA HERNANDEZ VICENTE', email: 'veronica@diferacsa.com', role: 'Vendedor', password: 'admin', pin: '1234', branchId: 'branch-matriz', branchName: 'Casa Matriz' },
-  { id: 'usr-34', name: 'CLAUDIA STEFANIE GONZALEZ PEREZ', email: 'stefanie@diferacsa.com', role: 'Vendedor', password: 'admin', pin: '1234', branchId: 'branch-matriz', branchName: 'Casa Matriz' },
-  { id: 'usr-36', name: 'JOSE EMILIO GONZALEZ PEREZ', email: 'jose@diferacsa.com', role: 'Vendedor', password: 'admin', pin: '1234', branchId: 'branch-matriz', branchName: 'Casa Matriz' },
-  { id: 'usr-39', name: 'CRISTEL GOMEZ PEREZ', email: 'cristel@diferacsa.com', role: 'Vendedor', password: 'admin', pin: '1234', branchId: 'branch-matriz', branchName: 'Casa Matriz' },
-  { id: 'usr-40', name: 'ADAN ALEXANDER RAMIREZ GONZALEZ', email: 'adan@diferacsa.com', role: 'Vendedor', password: 'admin', pin: '1234', branchId: 'branch-matriz', branchName: 'Casa Matriz' },
-  { id: 'usr-41', name: 'JANIA LIZETH CRISOSTOMO GABRIEL', email: 'jania@diferacsa.com', role: 'Vendedor', password: 'admin', pin: '1234', branchId: 'branch-matriz', branchName: 'Casa Matriz' },
-  { id: 'usr-42', name: 'ANGEL VINICIO GOMEZ SANTIZO', email: 'angel@diferacsa.com', role: 'Vendedor', password: 'admin', pin: '1234', branchId: 'branch-matriz', branchName: 'Casa Matriz' },
-];
+export async function authenticateUser(
+  emailOrName: string,
+  passwordInput: string,
+): Promise<User | null> {
+  const res = await fetch('/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      mode: 'password',
+      identifier: emailOrName,
+      password: passwordInput,
+    }),
+  });
 
-let memoryUsers: User[] = defaultUsers;
-
-const persistUsers = () => saveStore(USERS_KEY, memoryUsers);
-
-export async function authenticateUser(emailOrName: string, passwordInput: string): Promise<User | null> {
-  const users = await getUsers();
-  const query = emailOrName.trim().toLowerCase();
-  const user = users.find(u => 
-    u.email.toLowerCase() === query || 
-    u.name.toLowerCase() === query ||
-    (u as any).username?.toLowerCase() === query ||
-    (query === 'admin' && u.role === 'Admin')
-  );
-
-  if (!user) return null;
-  const validPassword = user.password || 'admin';
-  if (passwordInput === validPassword || passwordInput === 'admin') {
-    return JSON.parse(JSON.stringify(user));
-  }
-  return null;
+  if (!res.ok) return null;
+  const data = await res.json();
+  return (data.user as User) || null;
 }
 
 export async function authenticateWithPin(userId: string, pinInput: string): Promise<User | null> {
-  const users = await getUsers();
-  const user = users.find(u => u.id === userId);
-  if (!user) return null;
-  const validPin = user.pin || '1234';
-  if (pinInput === validPin) {
-    return JSON.parse(JSON.stringify(user));
-  }
-  return null;
+  const res = await fetch('/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      mode: 'pin',
+      userId,
+      pin: pinInput,
+    }),
+  });
+
+  if (!res.ok) return null;
+  const data = await res.json();
+  return (data.user as User) || null;
 }
 
 export async function getUsers(branchId?: string): Promise<User[]> {
-  try {
-    const url = typeof window !== 'undefined'
-      ? `/api/users${branchId ? `?branchId=${encodeURIComponent(branchId)}` : ''}`
-      : `http://localhost:9002/api/users${branchId ? `?branchId=${encodeURIComponent(branchId)}` : ''}`;
-    const res = await fetch(url);
-    if (res.ok) {
-      const data = await res.json();
-      if (data.items && data.items.length > 0) {
-        memoryUsers = data.items;
-        persistUsers();
-        return data.items;
-      }
-    }
-  } catch {
-    // fallback a memoria
-  }
+  const query = branchId && branchId !== 'all' ? `?branchId=${encodeURIComponent(branchId)}` : '';
+  const url =
+    typeof window !== 'undefined'
+      ? `/api/users${query}`
+      : `http://localhost:9002/api/users${query}`;
 
-  const loaded = loadStore<User[]>(USERS_KEY, defaultUsers);
-  if (branchId) {
-    return loaded.filter(u => u.branchId === branchId);
+  const res = await fetch(url, { cache: 'no-store' });
+  if (!res.ok) {
+    throw new Error('No se pudo cargar la lista de usuarios desde la base de datos.');
   }
-  return JSON.parse(JSON.stringify(loaded));
+  const data = await res.json();
+  return Array.isArray(data.items) ? (data.items as User[]) : [];
 }
 
 export async function getUser(id: string): Promise<User | undefined> {
-  try {
-    const url = typeof window !== 'undefined'
+  const url =
+    typeof window !== 'undefined'
       ? `/api/users/${encodeURIComponent(id)}`
       : `http://localhost:9002/api/users/${encodeURIComponent(id)}`;
-    const res = await fetch(url);
-    if (res.ok) {
-      const data = await res.json();
-      return data;
-    }
-  } catch {}
-
-  const users = await getUsers();
-  return users.find(u => u.id === id);
+  const res = await fetch(url, { cache: 'no-store' });
+  if (!res.ok) return undefined;
+  return (await res.json()) as User;
 }
 
-export async function saveUser(userToSave: User): Promise<void> {
-  try {
-    const url = typeof window !== 'undefined'
-      ? `/api/users/${encodeURIComponent(userToSave.id)}`
-      : `http://localhost:9002/api/users/${encodeURIComponent(userToSave.id)}`;
-    await fetch(url, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(userToSave),
-    });
-  } catch {}
+export async function saveUser(userToSave: User): Promise<User> {
+  const url = `/api/users/${encodeURIComponent(userToSave.id)}`;
+  const res = await fetch(url, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(userToSave),
+  });
 
-  const index = memoryUsers.findIndex(u => u.id === userToSave.id);
-  if (index !== -1) {
-    memoryUsers[index] = JSON.parse(JSON.stringify(userToSave));
-  } else {
-    memoryUsers.push(JSON.parse(JSON.stringify(userToSave)));
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || 'No se pudo guardar el usuario.');
   }
-  persistUsers();
+  return data as User;
 }
 
 export async function deleteUser(userId: string): Promise<void> {
-  try {
-    const url = typeof window !== 'undefined'
-      ? `/api/users/${encodeURIComponent(userId)}`
-      : `http://localhost:9002/api/users/${encodeURIComponent(userId)}`;
-    await fetch(url, { method: 'DELETE' });
-  } catch {}
+  const res = await fetch(`/api/users/${encodeURIComponent(userId)}`, {
+    method: 'DELETE',
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || 'No se pudo eliminar el usuario.');
+  }
+}
 
-  const index = memoryUsers.findIndex(u => u.id === userId);
-  if (index !== -1) {
-    memoryUsers.splice(index, 1);
-    persistUsers();
+export async function revokeUserSessions(userId: string): Promise<void> {
+  const res = await fetch(`/api/auth/revoke-sessions/${encodeURIComponent(userId)}`, {
+    method: 'POST',
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || 'No se pudieron revocar las sesiones del usuario.');
   }
 }

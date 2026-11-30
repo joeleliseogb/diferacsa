@@ -9,7 +9,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "lint:biome": "biome check src/lib/money.ts src/lib/__tests__ src/instrumentation.ts src/instrumentation-client.ts src/sentry.server.config.ts src/sentry.edge.config.ts src/app/global-error.tsx scripts e2e vitest.config.ts playwright.config.ts",
+    "lint:biome": "biome check src/lib/money.ts src/lib/prisma.ts src/lib/backup-service.ts src/lib/auth src/lib/auth-service.ts src/lib/user-service.ts src/lib/__tests__ src/app/api/auth src/app/api/permissions src/app/api/admin/backup src/app/api/audit-logs src/app/api/users src/components/database-backup-panel.tsx src/app/login/page.tsx src/app/\\(app\\)/settings/layout.tsx src/app/\\(app\\)/settings/users/page.tsx src/instrumentation.ts src/instrumentation-client.ts src/sentry.server.config.ts src/sentry.edge.config.ts src/app/global-error.tsx scripts e2e vitest.config.ts playwright.config.ts",
     "lint:biome:all": "biome check src",
     "format:biome": "biome format --write src/lib/money.ts src/lib/__tests__ scripts e2e",
     "check:secrets": "node scripts/check-secrets.mjs",

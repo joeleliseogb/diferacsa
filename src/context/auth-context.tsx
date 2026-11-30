@@ -1,9 +1,11 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { useRouter, usePathname } from 'next/navigation';
-import type { User } from '@/lib/user-service';
+import * as Sentry from '@sentry/nextjs';
+import { useRouter } from 'next/navigation';
+import React, { createContext, useContext, useEffect, useState } from 'react';
+import { invalidatePermissionsCache } from '@/lib/auth-service';
 import { authenticateUser, authenticateWithPin } from '@/lib/servicios';
+import type { User } from '@/lib/user-service';
 import { getUserLastWorkLocation, type UserWorkLocation } from '@/lib/user-work-location';
 
 interface AuthContextType {
@@ -13,53 +15,56 @@ interface AuthContextType {
   loginWithPassword: (emailOrName: string, password: string) => Promise<boolean>;
   loginWithPin: (userId: string, pin: string) => Promise<boolean>;
   loginAsDemoUser: (user: User) => void;
-  logout: () => void;
+  logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
-
 const AUTH_USER_KEY = 'simplygest:auth_user';
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
-  const router = useRouter();
-  const pathname = usePathname();
-
   const [lastWorkLocation, setLastWorkLocation] = useState<UserWorkLocation | null>(null);
+  const router = useRouter();
 
-  // Cargar usuario guardado al iniciar
   useEffect(() => {
-    try {
-      const stored = localStorage.getItem(AUTH_USER_KEY);
-      const wasLoggedOut = localStorage.getItem('simplygest:logged_out');
-      if (stored) {
-        const parsedUser = JSON.parse(stored);
-        setUser(parsedUser);
-        setLastWorkLocation(getUserLastWorkLocation(parsedUser.id));
-      } else if (!wasLoggedOut) {
-        // Primera vez que entra al sistema, auto-loguear como Joel Eliseo (Admin)
-        const defaultAdmin: User = {
-          id: '1',
-          name: 'Joel Eliseo',
-          email: 'admin@simplygest.com',
-          role: 'Admin',
-        };
-        setUser(defaultAdmin);
-        localStorage.setItem(AUTH_USER_KEY, JSON.stringify(defaultAdmin));
-        setLastWorkLocation(getUserLastWorkLocation(defaultAdmin.id));
-      } else {
-        setUser(null);
-        setLastWorkLocation(null);
+    let active = true;
+
+    async function hydrateSession() {
+      try {
+        const res = await fetch('/api/auth/session', { cache: 'no-store' });
+        if (res.ok) {
+          const data = await res.json();
+          if (active && data.authenticated && data.user) {
+            const sessionUser = data.user as User;
+            setUser(sessionUser);
+            Sentry.setUser({ id: sessionUser.id, username: sessionUser.username });
+            setLastWorkLocation(getUserLastWorkLocation(sessionUser.id));
+            localStorage.setItem(AUTH_USER_KEY, JSON.stringify(sessionUser));
+            return;
+          }
+        }
+      } catch {
+        // continuar sin sesión remota si falló red
       }
-    } catch {
-      // Ignorar errores de localStorage
-    } finally {
-      setLoading(false);
+
+      if (active) {
+        setUser(null);
+        Sentry.setUser(null);
+        setLastWorkLocation(null);
+        localStorage.removeItem(AUTH_USER_KEY);
+      }
     }
+
+    hydrateSession().finally(() => {
+      if (active) setLoading(false);
+    });
+
+    return () => {
+      active = false;
+    };
   }, []);
 
-  // Función auxiliar para redirigir al último puesto o al dashboard
   const navigateToResumeWork = (userId: string) => {
     const savedLocation = getUserLastWorkLocation(userId);
     setLastWorkLocation(savedLocation);
@@ -67,15 +72,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     router.push(targetPath);
   };
 
-  // Iniciar sesión con Correo / Usuario y Contraseña
   const loginWithPassword = async (emailOrName: string, password: string): Promise<boolean> => {
     setLoading(true);
     try {
       const authenticated = await authenticateUser(emailOrName, password);
       if (authenticated) {
+        invalidatePermissionsCache();
         setUser(authenticated);
+        Sentry.setUser({ id: authenticated.id, username: authenticated.username });
         localStorage.setItem(AUTH_USER_KEY, JSON.stringify(authenticated));
         localStorage.removeItem('simplygest:logged_out');
+        window.dispatchEvent(new Event('permissions-updated'));
         navigateToResumeWork(authenticated.id);
         return true;
       }
@@ -85,15 +92,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  // Iniciar sesión rápida con PIN (cajeros / vendedores)
   const loginWithPin = async (userId: string, pin: string): Promise<boolean> => {
     setLoading(true);
     try {
       const authenticated = await authenticateWithPin(userId, pin);
       if (authenticated) {
+        invalidatePermissionsCache();
         setUser(authenticated);
+        Sentry.setUser({ id: authenticated.id, username: authenticated.username });
         localStorage.setItem(AUTH_USER_KEY, JSON.stringify(authenticated));
         localStorage.removeItem('simplygest:logged_out');
+        window.dispatchEvent(new Event('permissions-updated'));
         navigateToResumeWork(authenticated.id);
         return true;
       }
@@ -103,24 +112,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  // Acceso directo con usuario demo
   const loginAsDemoUser = (demoUser: User) => {
     setUser(demoUser);
     localStorage.setItem(AUTH_USER_KEY, JSON.stringify(demoUser));
-    localStorage.removeItem('simplygest:logged_out');
     navigateToResumeWork(demoUser.id);
   };
 
-  // Cerrar sesión
-  const logout = () => {
+  const logout = async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } catch {
+      // limpiar estado local aunque falle la red
+    }
+    invalidatePermissionsCache();
     setUser(null);
+    Sentry.setUser(null);
     localStorage.removeItem(AUTH_USER_KEY);
     localStorage.setItem('simplygest:logged_out', 'true');
     router.push('/login');
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, lastWorkLocation, loginWithPassword, loginWithPin, loginAsDemoUser, logout }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        loading,
+        lastWorkLocation,
+        loginWithPassword,
+        loginWithPin,
+        loginAsDemoUser,
+        logout,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

@@ -14,7 +14,6 @@ const LEGACY_ALLOWLIST = new Set([
   'src/lib/digifact-service.ts',
   'src/app/api/fel/certify/route.ts',
   'src/app/api/fel/cancel/route.ts',
-  'src/lib/user-service.ts',
   'src/lib/settings-service.ts',
 ]);
 
