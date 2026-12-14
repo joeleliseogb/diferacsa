@@ -449,29 +449,30 @@ export default function WorkstationTerminalSettingsPage() {
                 />
               </div>
               <div className="flex flex-wrap gap-2 pt-1">
+                <Button type="button" size="sm" asChild>
+                  <a
+                    href="/downloads/Instalar-Puente-Diferacsa.bat"
+                    download="Instalar-Puente-Diferacsa.bat"
+                  >
+                    <Download className="mr-1.5 h-3.5 w-3.5" />
+                    Instalador Automático 1-Clic (Windows)
+                  </a>
+                </Button>
                 <Button type="button" variant="secondary" size="sm" asChild>
                   <a
                     href="/downloads/diferacsa-print-bridge.ps1"
                     download="diferacsa-print-bridge.ps1"
                   >
                     <Download className="mr-1.5 h-3.5 w-3.5" />
-                    1. Script Puente (.ps1)
-                  </a>
-                </Button>
-                <Button type="button" variant="secondary" size="sm" asChild>
-                  <a
-                    href="/downloads/Iniciar-Puente-Impresion-Diferacsa.bat"
-                    download="Iniciar-Puente-Impresion-Diferacsa.bat"
-                  >
-                    <Download className="mr-1.5 h-3.5 w-3.5" />
-                    2. Lanzador (.bat)
+                    Script Portable (.ps1)
                   </a>
                 </Button>
               </div>
               <p className="text-[11px] text-muted-foreground">
-                Guarda ambos archivos en la misma carpeta de tu PC Windows y ejecuta el{' '}
-                <code>.bat</code>. Detecta automáticamente todas las impresoras instaladas
-                {bridgeHost ? ` en ${bridgeHost}` : ''} y envía ESC/POS directo (gaveta + corte).
+                Haz doble clic en <code>Instalar-Puente-Diferacsa.bat</code> en tu PC Windows: se
+                auto-instala en segundo plano (sin ventana negra), arranca solo con Windows, crea el
+                acceso directo <strong>Diferacsa TPV</strong> y detecta tus impresoras
+                {bridgeHost ? ` (${bridgeHost})` : ''}.
               </p>
             </div>
 
