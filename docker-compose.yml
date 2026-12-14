@@ -1,0 +1,27 @@
+services:
+  diferacsa-erp:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: diferacsa-erp
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9009:9002"
+    env_file:
+      - .env.production
+    environment:
+      NODE_ENV: production
+      TZ: America/Guatemala
+      PORT: "9002"
+      HOSTNAME: "0.0.0.0"
+      DATABASE_URL: "file:/app/data/diferacsa.db?connection_limit=1"
+    volumes:
+      - ./data:/app/data
+      - ./backups:/app/backups
+      - ./storage:/app/storage
+    networks:
+      - diferacsa_net
+
+networks:
+  diferacsa_net:
+    driver: bridge
