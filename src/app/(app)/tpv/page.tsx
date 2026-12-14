@@ -68,8 +68,7 @@ import { isPast, parseISO, format, addDays } from "date-fns";
 import NewProductForm from "./new-product-form";
 import { PrintableReceipt, type ReceiptData } from "@/components/printable-receipt";
 import { PrintableReservationReceipt, type ReservationReceiptData } from "@/components/printable-reservation-receipt";
-import html2canvas from 'html2canvas';
-import jsPDF from 'jspdf';
+import { executePrintJob, getChannelPrintProfile, loadWorkstationPrintConfig } from '@/lib/print-service';
 import { useAuth } from '@/context/auth-context';
 import { usePermissions } from '@/hooks/use-permissions';
 import { predictiveCatalog, type PredictiveSubstituteResult } from '@/lib/vector-store';
@@ -1630,32 +1629,46 @@ function TPVContent() {
       setCalculatorContext(null);
   };
 
-  const triggerPrint = (type: 'sale' | 'reservation') => {
+  const triggerPrint = async (type: 'sale' | 'reservation') => {
       const ref = type === 'sale' ? printableReceiptRef : printableReservationReceiptRef;
       const targetElement = ref.current;
-  
-      if (targetElement) {
-          html2canvas(targetElement, { scale: 2 }).then((canvas) => {
-              const imgData = canvas.toDataURL('image/png');
-              const ticketWidthMm = 80;
-              const canvasWidth = canvas.width;
-              const canvasHeight = canvas.height;
-              const ratio = canvasWidth / canvasHeight;
-              const ticketHeightMm = ticketWidthMm / ratio;
+      const profile = getChannelPrintProfile('ticket_tpv');
 
-              const pdf = new jsPDF({
-                  orientation: 'portrait',
-                  unit: 'mm',
-                  format: [ticketWidthMm, ticketHeightMm]
+      if (!profile.enabled) {
+          if (type === 'sale') setReceiptData(null);
+          if (type === 'reservation') setReservationReceiptData(null);
+          return;
+      }
+
+      if (targetElement || (type === 'sale' && receiptData)) {
+          try {
+              const result = await executePrintJob({
+                  channel: 'ticket_tpv',
+                  element: targetElement,
+                  receiptData: type === 'sale' ? receiptData : null,
               });
-
-              pdf.addImage(imgData, 'PNG', 0, 0, ticketWidthMm, ticketHeightMm);
-              pdf.autoPrint();
-              window.open(pdf.output('bloburl'), '_blank');
-
+              if (result.fallbackUsed) {
+                  toast({
+                      title: 'Impresión con método de respaldo',
+                      description: result.message,
+                  });
+              } else if (!result.ok) {
+                  toast({
+                      title: 'Error de impresión',
+                      description: result.message,
+                      variant: 'destructive',
+                  });
+              }
+          } catch (err) {
+              toast({
+                  title: 'No se pudo imprimir el comprobante',
+                  description: err instanceof Error ? err.message : 'Verifica la configuración de impresora en Ajustes de Terminal.',
+                  variant: 'destructive',
+              });
+          } finally {
               if (type === 'sale') setReceiptData(null);
               if (type === 'reservation') setReservationReceiptData(null);
-          });
+          }
       }
   };
   
@@ -5189,7 +5202,19 @@ function TPVContent() {
       </Dialog>
       <div className="absolute left-[-9999px] top-0">
           <div ref={printableReceiptRef}>
-              {receiptData && <PrintableReceipt {...receiptData} />}
+              {receiptData && (() => {
+                const cfg = loadWorkstationPrintConfig();
+                const tpvProfile = cfg.profiles.ticket_tpv;
+                return (
+                  <PrintableReceipt
+                    {...receiptData}
+                    widthMm={tpvProfile.paperFormat === '58mm' ? '58' : '80'}
+                    footerNote={cfg.ticketFooterNote}
+                    sellerName={receiptData.sellerName || user?.name}
+                    terminalName={receiptData.terminalName || currentTerminal?.name}
+                  />
+                );
+              })()}
           </div>
           <div ref={printableReservationReceiptRef}>
               {reservationReceiptData && <PrintableReservationReceipt {...reservationReceiptData} />}

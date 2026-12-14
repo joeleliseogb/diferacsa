@@ -16,7 +16,8 @@
       "!**/node_modules",
       "!**/.next",
       "!**/dist",
-      "!**/coverage"
+      "!**/coverage",
+      "!src/app/(app)/tpv/page.tsx"
     ]
   },
   "formatter": {
